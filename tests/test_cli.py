@@ -112,11 +112,20 @@ def test_generation_waits_for_completion(api, kind, capsys):
     if kind == "batch":
         args += ["--yes", "--count", "2"]
         body["count"] = 2
+    elif kind == "polish":
+        args += ["--selection", "他撑开了伞。"]
+        body["selection"] = "他撑开了伞。"
     api("GET", "chapters/c", {"rev": 4})
     api("POST", "chapters/c/runs", {"id": "r", "status": "running"}, body)
     api("GET", "runs/r", {"id": "r", "status": "done"})
     assert cli.main(args) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "done"
+
+
+def test_polish_requires_selection_before_contacting_server(api):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["polish", "c"])
+    assert exc.value.code == 2
 
 
 def test_batch_confirmation_and_run_control(api, capsys):
