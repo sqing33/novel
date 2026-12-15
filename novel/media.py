@@ -78,20 +78,36 @@ def _read_png(key):
     return raw
 
 
+_PIXELS = 16_000_000
+
+
 def _normalize(raw, upstream):
     bad = 502 if upstream else 422
     if len(raw) > _LIMIT:
         raise HTTPException(502 if upstream else 413, "图片不能超过 16 MiB")
     try:
         with Image.open(BytesIO(raw), formats=("PNG", "JPEG", "WEBP")) as image:
-            if image.width * image.height > 16_000_000 or getattr(
-                image, "is_animated", False
-            ):
+            oversized = image.width * image.height > _PIXELS
+            if (oversized and not upstream) or getattr(image, "is_animated", False):
                 raise HTTPException(bad, "只支持不超过 1600 万像素的静态图片")
             image = ImageOps.exif_transpose(image).convert("RGBA")
             image.info.clear()
+            if oversized:
+                # 上游模型（如 MiniMax-H3-Image）可能返回更高分辨率，入库前缩到上限内。
+                scale = (_PIXELS / (image.width * image.height)) ** 0.5
+                image = image.resize(
+                    (max(1, int(image.width * scale)), max(1, int(image.height * scale))),
+                    Image.Resampling.LANCZOS,
+                )
             result = BytesIO()
             image.save(result, format="PNG")
+            while upstream and result.tell() > _LIMIT and min(image.size) > 64:
+                image = image.resize(
+                    (int(image.width * 0.8), int(image.height * 0.8)),
+                    Image.Resampling.LANCZOS,
+                )
+                result = BytesIO()
+                image.save(result, format="PNG")
     except (
         Image.DecompressionBombError,
         OSError,
@@ -174,6 +190,16 @@ def _request(client, method, url, limit, **kwargs):
         return output
 
 
+_FAKE_IP = ipaddress.ip_network("198.18.0.0/15")
+
+
+def _public(address):
+    ip = ipaddress.ip_address(address)
+    # 本机 TUN 代理（Clash/mihomo）把域名映射到 RFC 2544 基准测试段；该段不可直连公网，
+    # 也不同于内网地址，只在本机代理按原域名出站时可达。
+    return ip.is_global or ip in _FAKE_IP
+
+
 def _download(url, base):
     # Local compatibility servers may return their own URLs. Other origins must be public HTTPS.
     target = httpx.URL(url)
@@ -185,9 +211,7 @@ def _download(url, base):
         addresses = socket.getaddrinfo(
             target.host, target.port or 443, type=socket.SOCK_STREAM
         )
-        if not addresses or any(
-            not ipaddress.ip_address(a[4][0]).is_global for a in addresses
-        ):
+        if not addresses or any(not _public(a[4][0]) for a in addresses):
             raise ValueError
     # Use a fresh client so neither authorization nor provider cookies are sent to storage.
     with httpx.Client(timeout=60) as client:

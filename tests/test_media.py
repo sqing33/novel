@@ -1,5 +1,6 @@
 import base64
 import json
+import socket
 import sqlite3
 from io import BytesIO
 from xml.etree import ElementTree as ET
@@ -193,6 +194,44 @@ def test_generation_edit_download_and_cost(client, monkeypatch):
     assert (
         "雨中".encode() in edit.content and store.book_data("b")["usage"]["cost"] == 0.5
     )
+
+
+def test_external_image_url_accepts_fake_ip_and_rejects_lan(client, monkeypatch):
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, content=sample())
+        return httpx.Response(
+            200, json={"data": [{"url": "https://cdn.example.net/result.png"}]}
+        )
+
+    def resolve(address):
+        return lambda host, port, **kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))
+        ]
+
+    mock_provider(monkeypatch, handler)
+    monkeypatch.setattr(media.socket, "getaddrinfo", resolve("198.18.0.230"))
+    assert client.post(BOOK + "/images", json=SPEC).status_code == 200
+    monkeypatch.setattr(media.socket, "getaddrinfo", resolve("192.168.1.5"))
+    assert client.post(BOOK + "/images", json=SPEC).status_code == 502
+
+
+def test_upstream_large_image_is_downscaled(client, monkeypatch):
+    big = BytesIO()
+    Image.new("RGB", (5000, 4000), "teal").save(big, "JPEG")
+
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, content=big.getvalue())
+        return httpx.Response(
+            200, json={"data": [{"url": "https://cdn.example.net/large.jpg"}]}
+        )
+
+    mock_provider(monkeypatch, handler)
+    result = client.post(BOOK + "/images", json=SPEC)
+    assert result.status_code == 200
+    pic = client.get(result.json()["url"])
+    assert Image.open(BytesIO(pic.content)).size[0] * Image.open(BytesIO(pic.content)).size[1] <= 16_000_000
 
 
 def test_local_validation_and_ownership(client):
