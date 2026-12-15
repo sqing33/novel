@@ -98,7 +98,7 @@ export function SettingsForm({ close }: { close: () => void }) {
     {settings ? <form className="stack" autoComplete="off" onSubmit={submit}>
       {(['', 'image_'] as const).map(prefix => <section className="stack" key={prefix}>
         <h3>{prefix ? '图像模型' : '写作模型'}</h3>
-        <label>接口地址<input name={prefix ? 'image_url' : 'base_url'} placeholder="https://…" defaultValue={prefix ? settings.image_url : settings.base_url}/></label>
+        <label>接口地址<input name={prefix ? 'image_url' : 'base_url'} placeholder="http://… 或 https://…" defaultValue={prefix ? settings.image_url : settings.base_url}/></label>
         <div className="pair">
           <label>模型名称<input name={prefix + 'model'} defaultValue={prefix ? settings.image_model : settings.model}/></label>
           <label>API Key<input type="password" name={prefix + 'key'} autoComplete="new-password" placeholder={(prefix ? settings.has_image_key : settings.has_key) ? '已配置，留空不改' : '未配置'}/></label>

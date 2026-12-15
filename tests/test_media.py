@@ -158,7 +158,11 @@ def test_generation_edit_download_and_cost(client, monkeypatch):
             )
         return httpx.Response(
             200,
-            json={"data": [{"url": "https://example.test/result"}]},
+            json={
+                "data": [
+                    {"url": "https://example.test/result", "b64_json": ""}
+                ]
+            },
             headers={"Set-Cookie": "private=test"},
         )
 

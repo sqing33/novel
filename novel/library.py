@@ -71,25 +71,18 @@ def configure(body: Settings):
                         parsed = urlsplit(v)
                         valid = (
                             parsed.hostname
+                            and parsed.scheme in ("http", "https")
                             and not parsed.username
                             and not parsed.password
                             and not parsed.query
                             and not parsed.fragment
-                            and (
-                                parsed.scheme == "https"
-                                or (
-                                    parsed.scheme == "http"
-                                    and parsed.hostname
-                                    in ("127.0.0.1", "localhost", "::1")
-                                )
-                            )
                         )
                     except ValueError:
                         valid = False
                     if not valid:
                         raise HTTPException(
                             422,
-                            "远端接口请使用 HTTPS，本机可用 HTTP。地址中不要包含凭据或参数。",
+                            "接口地址请使用 HTTP 或 HTTPS，地址中不要包含凭据或参数。",
                         )
                 if v != config[k]:
                     config["key" if k == "base_url" else "image_key"] = ""

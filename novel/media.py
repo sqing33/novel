@@ -242,9 +242,10 @@ def _generate(spec, ref, config):
                 **params,
             )
         item = json.loads(raw)["data"][0]
-        if isinstance(item.get("b64_json"), str):
-            return base64.b64decode(item["b64_json"], validate=True)
-        if isinstance(item.get("url"), str):
+        encoded = item.get("b64_json")
+        if isinstance(encoded, str) and encoded.strip():
+            return base64.b64decode(encoded, validate=True)
+        if isinstance(item.get("url"), str) and item["url"].strip():
             return _download(item["url"], base)
         raise ValueError
     except httpx.TimeoutException:

@@ -126,14 +126,26 @@ def test_partial_memory_is_saved_but_cannot_be_committed(client):
 
 
 def test_settings(client):
-    assert (
-        client.put("/settings", json={"base_url": "http://bad.example/v1"}).status_code
-        == 422
-    )
     out = client.put(
-        "/settings", json={"base_url": "https://a.example/v1", "key": "dummy"}
+        "/settings",
+        json={"base_url": "http://192.168.1.100:16487/v1", "key": "dummy"},
     ).json()
+    assert out["base_url"] == "http://192.168.1.100:16487/v1"
     assert out["has_key"] and "key" not in out
+    assert (
+        client.put(
+            "/settings", json={"image_url": "http://192.168.1.100:16487/v1"}
+        ).json()["image_url"]
+        == "http://192.168.1.100:16487/v1"
+    )
+    for bad in (
+        "ftp://a.example/v1",
+        "http://user:pass@a.example/v1",
+        "http://a.example/v1?x=1",
+        "http://a.example/v1#x",
+        "http://",
+    ):
+        assert client.put("/settings", json={"base_url": bad}).status_code == 422
     with store.db(False) as c:
         assert "dummy" not in c.execute("SELECT value FROM config").fetchone()[0]
     assert store.settings()["key"] == "dummy"
