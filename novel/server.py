@@ -1,5 +1,6 @@
 """Same-origin loopback application. Run a single worker per library."""
 
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,8 +16,17 @@ from . import jobs, library, media, store
 @asynccontextmanager
 async def lifespan(app):
     store.init()
-    store.recover()
-    yield
+    # A second launch must not mistake another live worker's jobs for crashed ones.
+    lease = sqlite3.connect(store.home() / "owner.sqlite", timeout=0)
+    try:
+        try:
+            lease.execute("BEGIN EXCLUSIVE")
+        except sqlite3.OperationalError as exc:
+            raise RuntimeError("此书库已在其他进程打开，请使用原服务。") from exc
+        store.recover()
+        yield
+    finally:
+        lease.close()
 
 
 app = FastAPI(

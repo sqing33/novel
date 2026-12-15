@@ -171,6 +171,11 @@ def run(c, ch, kind, **options):
     )
 
 
+def test_single_owner(studio):
+    with pytest.raises(RuntimeError, match="此书库"), TestClient(app):
+        pytest.fail("duplicate worker started")
+
+
 def test_50_chapters(studio):
     c, book, ch, stub = studio
     out = wait(c, run(c, ch, "batch", count=50))
