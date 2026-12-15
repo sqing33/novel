@@ -257,3 +257,24 @@ def test_safe_errors_without_retry(run, failure, message):
     with pytest.raises(ValueError, match=message) as exc:
         call(handler)
     assert len(requests) == 1 and SETTINGS["key"] not in str(exc.value)
+
+
+def test_metered_cancel_before_transport_releases_reservation(monkeypatch):
+    client = httpx.Client
+    attempts = []
+    costs = []
+    monkeypatch.setattr(
+        provider.httpx,
+        "Client",
+        lambda **opts: client(transport=httpx.MockTransport(attempts.append), **opts),
+    )
+    with pytest.raises(InterruptedError):
+        provider.completion(
+            SETTINGS,
+            [{"content": "合成"}],
+            lambda: True,
+            lambda *args: costs.append(args),
+            lambda _: None,
+            metered=True,
+        )
+    assert not attempts and costs == [(0, 0, False)]

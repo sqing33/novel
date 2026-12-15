@@ -57,7 +57,9 @@ class Meter:
             "blueprint": 12000,
             "outline": 8192,
             "review": 4096,
-            "draft": min(24000, 3000 + 3 * material.get("words", 2500)),
+            "draft": min(24000, 3000 + 3 * material["words"])
+            if stage == "draft"
+            else 0,
             "extract": 4096,
         }.get(stage, 8192)
         msgs = [
@@ -151,5 +153,7 @@ class Meter:
             flush()
         if jobs.cancelled(self.rid):
             raise InterruptedError()
-        fence = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", raw, re.IGNORECASE | re.DOTALL)
+        fence = re.fullmatch(
+            r"\s*```(?:json)?\s*(.*?)\s*```\s*", raw, re.IGNORECASE | re.DOTALL
+        )
         return provider._parse(fence[1] if fence else raw)

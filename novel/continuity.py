@@ -313,6 +313,10 @@ def review(
             "final": idx == len(outline),
         }
         result = ask("review", _INSTRUCTION, material)
+        # Preserve a supported conflict before asking for any more segments or lookups.
+        if result.get("issues"):
+            found, _ = _checked({"issues": result["issues"]}, idx, text, bodies)
+            return found, {"events": events}
         originals = []
         for i in _rows(result, "lookup", []):
             if type(i) is int and 0 < i < idx and i in bodies:
@@ -333,6 +337,6 @@ def review(
         found, recorded = _checked(result, idx, text, bodies)
         issues.extend(row for row in found if row not in issues)
         events.extend(row for row in recorded if row not in events)
-        if start + len(text) >= len(body):
+        if issues or start + len(text) >= len(body):
             break
     return issues, {"events": events}

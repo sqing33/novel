@@ -196,6 +196,10 @@ def _frames(response, cancelled) -> Iterator[dict]:
         raise ValueError("模型输出流意外中断")
 
 
+class _NotSent(InterruptedError):
+    """Cancellation observed before the first HTTP attempt."""
+
+
 def _request(settings, messages, cancelled):
     url = settings["base_url"].strip().rstrip("/") + "/chat/completions"
     key = (settings.get("key") or "").strip()
@@ -217,7 +221,10 @@ def _request(settings, messages, cancelled):
             ),
         ) as client:
             for streaming in (True, False):
-                _check(cancelled)
+                if cancelled():
+                    if streaming:
+                        raise _NotSent("已停止生成")
+                    raise InterruptedError("已停止生成")
                 with client.stream(
                     "POST", url, headers=headers, json=payload
                 ) as response:
@@ -318,6 +325,10 @@ def completion(settings, messages, cancelled, usage, emit, *, metered=False):
                 _check(cancelled)
         _check(cancelled)
         return "".join(chunks)
+    except _NotSent:
+        if metered:
+            counts = {"prompt_tokens": 0, "completion_tokens": 0}
+        raise
     finally:
         if chunks or counts or metered:
             estimated = len(counts) != 2
