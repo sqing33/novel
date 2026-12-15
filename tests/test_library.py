@@ -118,6 +118,9 @@ def test_settings(client):
         "/settings", json={"base_url": "https://a.example/v1", "key": "dummy"}
     ).json()
     assert out["has_key"] and "key" not in out
+    with store.db(False) as c:
+        assert "dummy" not in c.execute("SELECT value FROM config").fetchone()[0]
+    assert store.settings()["key"] == "dummy"
     assert client.put("/settings", json={"key": ""}).json()["has_key"]
     assert not client.put(
         "/settings", json={"base_url": "https://b.example/v1"}

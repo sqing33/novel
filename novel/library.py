@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from . import manuscript as ms
+from .local_keys import protect
 from .store import (
     book_data,
     db,
@@ -95,7 +96,7 @@ def configure(body: Settings):
             config["key"] = ""
         if body.clear_image_key:
             config["image_key"] = ""
-        c.execute("INSERT OR REPLACE INTO config VALUES (1,?)", (dump(config),))
+        c.execute("INSERT OR REPLACE INTO config VALUES (1,?)", (dump(protect(config)),))
         return public(config)
 
 

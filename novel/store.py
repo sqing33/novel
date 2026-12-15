@@ -10,6 +10,8 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from .local_keys import unprotect
+
 
 def home():
     return Path(os.environ.get("NOVEL_HOME") or Path.cwd() / "data/novels").resolve()
@@ -112,7 +114,7 @@ DEFAULTS = {
 
 def read_settings(c):
     row = c.execute("SELECT value FROM config WHERE id=1").fetchone()
-    return {**DEFAULTS, **(json.loads(row[0]) if row else {})}
+    return {**DEFAULTS, **(unprotect(json.loads(row[0])) if row else {})}
 
 
 def settings():
