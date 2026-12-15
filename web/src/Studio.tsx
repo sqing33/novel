@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, BookOpen, ChevronLeft, CircleCheck, CheckCheck, Download, FilePenLine, ListTree, LockKeyhole, LockKeyholeOpen, PanelRightOpen, Plus, RefreshCw, RotateCcw, Save, Settings2, SlidersHorizontal, Sparkles, Square, WandSparkles, X } from 'lucide-react'
 import { api, kinds, states, statuses, words, type Chapter, type Detail, type Run } from './api'
 import { BookForm, Brand, CopyText, Modal, Spinner, useTask } from './common'
+import { ExpansionPanel } from './ExpansionPanel'
 import { NodeForm, Outline } from './Outline'
 import { panels, Panels, type Panel } from './Panels'
 import { useStudio } from './useStudio'
@@ -57,23 +58,24 @@ function ReadChapter({ c, data, close }: { c: Chapter; data: Detail; close: () =
 function Manuscript({ desk: d, c }: { desk: Desk; c: Chapter }) {
   const [reading, read] = useState(false)
   const plan = d.mode === 'plan'
+  const expanding = d.data.book.expansion
   const [size, resize] = useState(18)
   return <>
     <div className="editor-nav between">
       <div className="segments"><button className={plan ? 'active' : ''} onClick={() => d.switchMode('plan')}>章纲</button><button className={!plan ? 'active' : ''} onClick={() => d.switchMode('content')}>正文</button></div>
-      <div className="row">
+      {expanding ? <button className="primary" disabled={d.task.working} onClick={d.openExpansion}>{d.active ? <Spinner/> : <Sparkles/>}扩写与审校</button> : <div className="row">
         {plan && <button className="ghost" disabled={d.disabled} onClick={d.toggleLock} title={c.locked ? '解锁章纲' : '锁定章纲'}>{c.locked ? <LockKeyhole/> : <LockKeyholeOpen/>}{c.locked ? '解锁' : '锁定'}</button>}
         {!plan && <button className="ghost polish" onClick={() => { d.capture(); d.open('polish') }} title="选中正文后润色"><WandSparkles/><span>局部润色</span></button>}
         <button className="primary" disabled={d.disabled || (plan && c.locked)} onClick={() => d.start(plan ? 'plan' : 'draft')}><Sparkles/>{plan ? '生成章纲' : '生成正文'}</button>
-      </div>
+      </div>}
     </div>
     <div className="sheet">
       <div className="byline row"><span>第 {c.idx} 章</span><span className={'tag ' + c.status}>{statuses[c.status]}</span><small>版本 {c.rev}</small></div>
-      <input className="chapter-title" aria-label="章节标题" placeholder="章节标题" readOnly={d.disabled} value={c.title} onChange={e => d.draft.edit({ title: e.target.value })}/>
+      <input className="chapter-title" aria-label="章节标题" placeholder="章节标题" readOnly={d.disabled || expanding} value={c.title} onChange={e => d.draft.edit({ title: e.target.value })}/>
       {c.status === 'stale' && <div className="warning">前文已修改，请核对本章记忆，审校后重新定稿。</div>}
-      {c.locked && plan && <div className="success">章纲已锁定，解锁后可修改或重新生成。</div>}
+      {plan && (expanding || c.locked) && <div className="success">{expanding ? '扩写规划已确认，章纲与标题已锁定。' : '章纲已锁定，解锁后可修改或重新生成。'}</div>}
       <textarea className="manuscript" aria-label={plan ? '章纲' : '正文'} style={{ fontSize: size }} key={d.mode + c.id} ref={d.ref}
-        readOnly={d.disabled || (plan && c.locked)} spellCheck={false} placeholder={plan ? '规划本章目标、人物出场、关键转折与章末悬念…' : '在这里落笔，或根据章纲生成正文…'} value={c[d.mode]}
+        readOnly={d.disabled || (plan && (expanding || c.locked))} spellCheck={false} placeholder={plan ? '规划本章目标、人物出场、关键转折与章末悬念…' : expanding ? '在这里修订正文，保存后回到扩写面板继续审校…' : '在这里落笔，或根据章纲生成正文…'} value={c[d.mode]}
         onSelect={d.capture} onChange={e => d.draft.edit({ [d.mode]: e.target.value })}/>
     </div>
     {d.progress && <Progress run={d.progress} desk={d}/>}
@@ -81,7 +83,7 @@ function Manuscript({ desk: d, c }: { desk: Desk; c: Chapter }) {
       <div className="row"><small>{words(c[d.mode])} 字</small><button className="icon" aria-label="缩小字号" disabled={size <= 14} onClick={() => resize(size - 2)}>A−</button><button className="icon" aria-label="放大字号" disabled={size >= 28} onClick={() => resize(size + 2)}>A+</button></div>
       <button className="link small" onClick={() => read(true)}><BookOpen/>图文预览</button>
       {reading && <ReadChapter c={c} data={d.data} close={() => read(false)}/>}
-      <button className="link small" onClick={() => d.open('review')}><CircleCheck/>审校定稿</button>
+      {expanding ? <button className="link small" onClick={() => d.open('memory')}>章节记忆</button> : <button className="link small" onClick={() => d.open('review')}><CircleCheck/>审校定稿</button>}
     </footer>
   </>
 }
@@ -103,12 +105,13 @@ function Workspace({ initial, back, settings }: Omit<StudioProps, 'id'> & { init
     return () => window.removeEventListener('keydown', escape)
   }, [])
   const actions = <>
-    <button className="ghost" title="作品设定" disabled={d.disabled} onClick={() => { more(false); d.editBook(true) }}><SlidersHorizontal/>作品设定</button>
+    {!data.book.expansion && <button className="ghost" title="作品设定" disabled={d.disabled} onClick={() => { more(false); d.editBook(true) }}><SlidersHorizontal/>作品设定</button>}
     <button className="ghost" disabled={task.working || !!d.active} title="刷新作品" onClick={() => { more(false); void d.refresh() }}><RefreshCw/>刷新</button>
     <button className="ghost" title="导出作品" disabled={d.disabled} onClick={() => { more(false); show(true) }}><Download/>导出</button>
     <button className="ghost" title="模型设置" onClick={() => { more(false); settings() }}><Settings2/>模型设置</button>
   </>
   const tools = (Object.keys(panels) as Panel[]).map(p => {
+    if (data.book.expansion && (p === 'runs' || p === 'polish' || p === 'review')) return null
     const [label, Icon] = panels[p]
     return <button key={p} className={panel === p ? 'active' : ''} title={label} onClick={() => tool(panel === p && !menu ? undefined : p)}><Icon/>{label}</button>
   })
@@ -133,7 +136,10 @@ function Workspace({ initial, back, settings }: Omit<StudioProps, 'id'> & { init
           : state.error ? <div className="danger between">{state.error}<button className="small" onClick={d.save}>重试保存</button></div>
           : state.recovered && <div className="success">已恢复本标签页未保存的草稿。</div>}
         {state.backupError && <div className="warning">浏览器无法缓存草稿，请确认保存后再关闭。</div>}
-        {c ? <Manuscript desk={d} c={c}/> : <div className="empty begin">
+        {c ? <Manuscript desk={d} c={c}/> : data.book.expansion ? <div className="empty begin">
+          <i><BookOpen size={34}/></i><h2>从短篇到长篇</h2><p>{d.active?.progress || '核对原作事实与全书规划，确认后生成目录。'}</p>
+          <button className="primary" disabled={task.working} onClick={d.openExpansion}>{d.active ? <Spinner/> : <Sparkles/>}扩写与审校</button>
+        </div> : <div className="empty begin">
           <i><BookOpen size={34}/></i><h2>开启你的故事</h2><p>先建卷，再为故事弧添加章节。</p>
           <button className="primary" disabled={d.disabled} onClick={() => d.create(d.next)}><Plus/>{d.next.kind === 'volumes' ? '新建第一卷' : d.next.kind === 'arcs' ? '新建故事弧' : '新建第一章'}</button>
           <button className="link" disabled={d.disabled} onClick={() => d.editBook(true)}><FilePenLine/>完善作品设定</button>
@@ -144,9 +150,10 @@ function Workspace({ initial, back, settings }: Omit<StudioProps, 'id'> & { init
         selection={d.selection} preview={d.result} adopt={d.adopt}/>}
       <nav className="rail" aria-label="写作工具">{tools}</nav>
     </main>
+    {data.book.expansion && (d.expanding || d.active?.kind === 'expansion') && <ExpansionPanel desk={d}/>}
     {menu && <Modal title="写作工具" close={() => more(false)}><nav className="tool-grid">{tools}{actions}</nav></Modal>}
     {d.node && <NodeForm refresh={d.refresh} key={d.node.kind} data={data} node={d.node} close={() => d.setNode(undefined)} done={d.created}/>}
-    {d.bookForm && <BookForm book={data.book} close={() => d.editBook(false)} done={book => { d.set(old => ({ ...old, book })); d.editBook(false) }}/>}
+    {d.bookForm && <BookForm book={data.book} close={() => d.editBook(false)} done={book => { d.set(old => ({ ...old, book: { ...old.book, ...book } })); d.editBook(false) }}/>}
     {exporting && <Modal title="导出作品" close={() => show(false)}><div className="stack"><p>保存当前改动后下载作品文件。</p>
       {['txt', 'md', 'epub'].map(format => <button key={format} disabled={task.working} onClick={() => { show(false); void d.download(format) }}><Download/>{format.toUpperCase()}</button>)}</div></Modal>}
     {d.remote && c && <Modal title="对比冲突稿件" close={() => d.compare(undefined)} wide><div className="stack">

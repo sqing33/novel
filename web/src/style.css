@@ -260,6 +260,35 @@ button.save { color: var(--green); font-size: 12px }
   .modal-body { padding: 16px }
   dialog header { padding: 13px 16px }
 }
+/* Short-story expansion */
+.expansion { height: min(720px, calc(90dvh - 124px)); min-height: 310px; overflow-wrap: anywhere }
+.expansion > :not(.exp-page) { flex-shrink: 0 }
+.expansion .segments { display: grid; grid-template-columns: repeat(6, 1fr) }
+.expansion .segments button { padding: 7px 3px; white-space: normal }
+.expansion .tag { font-size: 12px }
+.expansion > .between .row { flex-shrink: 0 }
+.exp-page { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 3px 6px 6px 3px; scrollbar-width: thin }
+.exp-page pre { max-height: none; background: #fffefb; font: 17px/2 var(--serif); padding: 14px 18px }
+.exp-page .card, .exp-run { gap: 10px }
+.exp-page input:read-only, .exp-page textarea:read-only { background: #f8faf7; border-color: #edf1ec }
+.exp-run { background: #f6f9f6; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px }
+.exp-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; border-radius: 12px; padding: 16px; background: #e7f1e9 }
+.exp-metrics > div { display: flex; flex-direction: column; gap: 4px }
+.exp-metrics strong { color: var(--accent); font-size: clamp(15px, 2vw, 18px); font-variant-numeric: tabular-nums }
+.exp-metrics progress { width: 96%; height: 9px; margin-top: 6px; accent-color: var(--green) }
+.expansion footer { border-top: 1px solid var(--line); padding-top: 12px }
+.expansion > .danger, .expansion > .warning { max-height: 15vh; overflow: auto }
+@media (max-width: 700px) {
+  .expansion { height: calc(90dvh - 94px); gap: 9px }
+  .expansion .segments { grid-template-columns: repeat(3, 1fr) }
+  .expansion .segments button { font-size: 12px; padding: 6px 1px }
+  .expansion .pair { grid-template-columns: 1fr }
+  .expansion footer { gap: 5px; padding-top: 6px }
+  .expansion button:not(.small, .icon) { font-size: 13px; padding-inline: 7px; white-space: normal }
+  .exp-metrics { grid-template-columns: 1fr 1fr; padding: 12px; gap: 9px }
+  .exp-metrics > div:last-child { grid-column: 1 / -1; border-top: 1px solid #d3e3d6; padding-top: 7px }
+  .exp-page pre { padding: 8px }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important }
 }

@@ -1,8 +1,9 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
-import { ArrowRight, BookMarked, BookPlus, LibraryBig, Plus, Search, Settings2 } from 'lucide-react'
+import { ArrowRight, BookMarked, BookPlus, BookOpenText, LibraryBig, Plus, Search, Settings2 } from 'lucide-react'
 import { api, type Book } from './api'
 import { BookForm, Brand, SettingsForm, Spinner, useTask } from './common'
+import { ExpansionForm } from './ExpansionForm'
 import { Studio } from './Studio'
 import './style.css'
 
@@ -36,6 +37,7 @@ function Shelf({ open, settings }: { open: (id: string) => void; settings: () =>
   const [query, search] = useState('')
   const [order, sort] = useState('recent')
   const [creating, create] = useState(false)
+  const [expanding, expand] = useState(false)
   const task = useTask()
   const reload = () => task.run(async () => setBooks(await api<Book[]>('/books')))
   useEffect(() => { void reload() }, [])
@@ -47,7 +49,10 @@ function Shelf({ open, settings }: { open: (id: string) => void; settings: () =>
       <section className="banner"><Landscape/><div className="banner-copy">
         <div className="eyebrow"><span className="seal">卷</span>本地小说写作台</div>
         <h1>我的书架</h1>
-        <button className="primary" onClick={() => create(true)}><Plus/>新建作品</button>
+        <div className="row wrap-row">
+          <button className="primary" onClick={() => create(true)}><Plus/>新建作品</button>
+          <button onClick={() => expand(true)}><BookOpenText/>从短篇扩写</button>
+        </div>
       </div></section>
       <div className="collection between"><h2><LibraryBig/>全部作品 <small>{books.length}</small></h2><div className="row filters">
         <div className="search"><Search/><input type="search" aria-label="搜索书名或题材" placeholder="搜索书名或题材" value={query} onChange={e => search(e.target.value)}/></div>
@@ -62,6 +67,7 @@ function Shelf({ open, settings }: { open: (id: string) => void; settings: () =>
         <span className="blurb"><strong className="truncate">{b.title}</strong><small>{b.genre || '未分类'}</small><span>{b.premise || '暂未填写故事梗概'}</span><small>{b.updated.slice(0, 10)} 更新</small></span>
       </button>)}</section>}
     </main>
+    {expanding && <ExpansionForm close={() => expand(false)} done={open}/>}
     {creating && <BookForm close={() => create(false)} done={book => open(book.id)}/>}
   </div>
 }

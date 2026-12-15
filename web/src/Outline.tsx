@@ -22,8 +22,10 @@ export function Outline({ data, current, create, select, close, disabled }: {
       <button className="tree-title" aria-expanded={!folded.includes(v.id)} title={v.title} onClick={() => toggle(v.id)}>
         <ChevronDown className={folded.includes(v.id) ? 'folded' : ''}/>{arc ? <Waypoints/> : <FolderOpen/>}<span className="truncate">{v.title}</span>
       </button>
-      <button className="icon" disabled={disabled} title={arc ? '编辑故事弧' : '编辑卷'} onClick={() => create({ kind: arc ? 'arcs' : 'volumes', existing: v })}><PencilLine/></button>
-      <button className="icon" disabled={disabled} title={arc ? '新建章节' : '新建故事弧'} onClick={() => create({ kind: arc ? 'chapters' : 'arcs', parent: v.id })}><Plus/></button>
+      {!data.book.expansion && <>
+        <button className="icon" disabled={disabled} title={arc ? '编辑故事弧' : '编辑卷'} onClick={() => create({ kind: arc ? 'arcs' : 'volumes', existing: v })}><PencilLine/></button>
+        <button className="icon" disabled={disabled} title={arc ? '新建章节' : '新建故事弧'} onClick={() => create({ kind: arc ? 'chapters' : 'arcs', parent: v.id })}><Plus/></button>
+      </>}
     </div>
   }
   function entry(c: Chapter) {
@@ -36,7 +38,7 @@ export function Outline({ data, current, create, select, close, disabled }: {
   const filtered = data.chapters.filter(c => chapterName(c).includes(query.trim()))
   return <aside className="outline">
     <header className="between"><h3>作品目录 <small>{data.chapters.length} 章</small></h3>
-      <div className="row"><button className="link small" disabled={disabled} onClick={() => create({ kind: 'volumes' })}><Plus/>新建卷</button><button className="icon mobile-tree" aria-label="关闭目录" onClick={close}><X/></button></div>
+      <div className="row">{!data.book.expansion && <button className="link small" disabled={disabled} onClick={() => create({ kind: 'volumes' })}><Plus/>新建卷</button>}<button className="icon mobile-tree" aria-label="关闭目录" onClick={close}><X/></button></div>
     </header>
     <input className="tree-search" type="search" placeholder="查找章节" aria-label="查找章节" value={query} onChange={e => search(e.target.value)}/>
     <div className="branches">{query ? (filtered.length ? filtered.map(entry) : <p>没有匹配章节</p>) : data.volumes.map(v => <div key={v.id}>
@@ -45,8 +47,8 @@ export function Outline({ data, current, create, select, close, disabled }: {
         {branch(a, true)}
         {!folded.includes(a.id) && <div className="leaves">{data.chapters.filter(c => c.arc_id === a.id).map(entry)}</div>}
       </div>)}
-    </div>)}{!data.volumes.length && <p className="hint">按卷、故事弧和章节组织情节。先新建一卷。</p>}</div>
-    <footer><button className="full" disabled={disabled} onClick={() => create(next)}><Plus/>新建{names[next.kind]}</button></footer>
+    </div>)}{!data.volumes.length && <p className="hint">{data.book.expansion ? '确认扩写规划后，目录会显示在这里。' : '按卷、故事弧和章节组织情节。先新建一卷。'}</p>}</div>
+    {!data.book.expansion && <footer><button className="full" disabled={disabled} onClick={() => create(next)}><Plus/>新建{names[next.kind]}</button></footer>}
   </aside>
 }
 export function NodeForm({ node, data, done, close, refresh }: { refresh: () => Promise<void>; node: Creation; data: Detail; done: (result: Volume | Arc | Chapter) => void; close: () => void }) {

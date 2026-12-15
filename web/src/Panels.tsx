@@ -99,7 +99,8 @@ function MemoryPane({ c, disabled, edit, start, open, data, select }: Props & { 
   return <><div className="stack">
     <Ledger data={data} select={select}/>
     <p>仅在定稿后生效。每条变更都需要一段能在正文中找到的原文。伏笔请沿用同一名称和“状态”字段，收尾时填“已回收”。</p>
-    <div className="pair"><button disabled={disabled || !c.content} onClick={() => start('extract')}><Sparkles/>提取记忆</button>
+    {data.book.expansion && <label>章节摘要<textarea rows={4} disabled={disabled} value={c.summary} onChange={e => edit({ summary: e.target.value })}/></label>}
+    <div className="pair">{!data.book.expansion && <button disabled={disabled || !c.content} onClick={() => start('extract')}><Sparkles/>提取记忆</button>}
       <button disabled={disabled} onClick={() => set([{ kind: '人物', name: '', field: '', value: '', quote: '' }, ...c.changes])}><Plus/>添加变更</button></div>
     <button className="link small" onClick={() => open('context')}>查看前文已生效的事实</button>
   </div>
@@ -138,7 +139,7 @@ function Lookup({ panel, c, data, edit, flush, disabled }: Props & { c: Chapter 
     {versions?.map((v, i) => <details key={i} className="card"><summary>版本 {v.rev} · {statuses[v.status]} · {words(v.content)} 字</summary>
       <div className="stack inset"><h4>{v.title}</h4><p>章纲</p><pre>{v.plan || '无'}</pre><p>正文</p><pre>{v.content || '无'}</pre><p>{v.summary}</p>
         <div className="row"><CopyText text={v.content}/><button disabled={disabled || (c.locked && c.plan !== v.plan)} title={c.locked ? '不同章纲须先解锁' : undefined} onClick={() => {
-          if (confirm('用此版本替换当前标题、章纲、正文、摘要与记忆？')) edit({ title: v.title, plan: v.plan, content: v.content, summary: v.summary, changes: v.changes })
+          if (confirm(data.book.expansion ? '用此版本替换当前正文、摘要与记忆？' : '用此版本替换当前标题、章纲、正文、摘要与记忆？')) edit({ ...(!data.book.expansion && { title: v.title, plan: v.plan }), content: v.content, summary: v.summary, changes: v.changes })
         }}><RotateCcw/>恢复此版</button></div>
       </div>
     </details>)}
@@ -186,9 +187,9 @@ function Runs({ c, start, stop, data, disabled, select }: Props) {
           {chapter && <button className="link small truncate" onClick={() => select(chapter)}>{chapterName(chapter)}</button>}
           {r.progress && <small>{r.progress}</small>}{r.error && <div className="danger">{r.error}</div>}
           {r.output && <RunText run={r}/>}
-          <div className="row">
+          {r.kind !== 'expansion' && <div className="row">
             {r.status === 'running' ? <button className="small" onClick={stop}><Square/>停止</button> : r.status !== 'done' && <button className="small" disabled={disabled || (r.kind === 'plan' && chapter?.locked)} onClick={() => start(r.kind, undefined, undefined, r)}><RotateCcw/>重试</button>}
-          </div>
+          </div>}
         </div>
       })}
     </section>
@@ -205,7 +206,7 @@ export function Panels(props: Props) {
         <div className="pair"><div className="card">输入 tokens<h3>{data.usage.input.toLocaleString()}</h3></div><div className="card">输出 tokens<h3>{data.usage.output.toLocaleString()}</h3></div></div>
         <button onClick={settings}>查看模型与计价</button>
         <section className="stack"><h4>任务明细</h4>{data.runs.map(r => <div key={r.id} className="between"><span>{kinds[r.kind]} · {states[r.status]}</span><strong>{amount(r.cost)}</strong></div>)}</section>
-      </> : !c ? <p>请先新建或选择章节。</p> : panel === 'review' ? <ReviewPane {...props} c={c}/> : panel === 'memory' ? <MemoryPane {...props} c={c}/> : panel === 'polish' ? <Polish {...props} c={c}/> : <Lookup {...props} c={c}/>}
+      </> : !c ? <p>{data.book.expansion ? '确认扩写规划后即可选择章节。' : '请先新建或选择章节。'}</p> : panel === 'review' ? <ReviewPane {...props} c={c}/> : panel === 'memory' ? <MemoryPane {...props} c={c}/> : panel === 'polish' ? <Polish {...props} c={c}/> : <Lookup {...props} c={c}/>}
     </div>
   </aside>
 }

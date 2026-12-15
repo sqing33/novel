@@ -1,4 +1,5 @@
 export interface Book {
+  expansion?: boolean
   id: string
   title: string
   premise: string
@@ -34,10 +35,12 @@ export interface Chapter {
 export type Fields = Pick<Chapter, 'title' | 'plan' | 'content' | 'summary' | 'changes'>
 export interface Context { text: string; tokens: number; dropped: string[]; facts: Change[] }
 export interface Review { errors: string[]; warnings: string[] }
-export const kinds = { volume: '卷纲建议', arc: '故事弧建议', plan: '生成章纲', draft: '生成正文', polish: '局部润色', batch: '批量续写', extract: '提取记忆' }
+export const kinds = { volume: '卷纲建议', arc: '故事弧建议', plan: '生成章纲', draft: '生成正文', polish: '局部润色', batch: '批量续写', extract: '提取记忆', expansion: '短篇扩写' }
 export const states = { running: '进行中', failed: '失败', stopped: '已停止', done: '已完成', interrupted: '已中断' }
 export const statuses = { draft: '草稿', final: '已定稿', stale: '待复核' }
 export interface Run {
+  action?: 'plan' | 'write' | 'finish' | 'audit'
+  count?: number
   id: string
   chapter_id: string
   kind: keyof typeof kinds
@@ -46,6 +49,39 @@ export interface Run {
   error: string
   progress: string
   cost: number
+}
+export interface ExpansionPlan {
+  facts: { kind: string; text: string; quote: string }[]
+  synopsis: string
+  ending: string
+  volumes: {
+    title: string
+    outline: string
+    arcs: { title: string; outline: string; chapters: { title: string; plan: string; words: number }[] }[]
+  }[]
+}
+export interface Expansion {
+  source: string
+  target: number
+  chapter_words: number
+  revision: number
+  plan: ExpansionPlan | null
+  confirmed: boolean
+  words: number
+  total: number
+  final: number
+  complete: boolean
+  issues: { kind: string; message: string; chapter: number; quote: string; other: number; evidence: string }[]
+  run: Run | null
+  usage: Detail['usage']
+  limit: number
+  base_url: string
+  reserved: number
+  audit_cursor: number
+  estimated: boolean
+  model: string
+  input_price: number
+  output_price: number
 }
 export interface Asset {
   id: string

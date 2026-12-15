@@ -36,7 +36,8 @@ export function useStudio(initial: Detail, back: () => void) {
   }))
   const state = useDraft(draft)
   const c = state.current
-  const [panel, open] = useState<Panel | undefined>(window.innerWidth >= 1160 ? 'review' : undefined)
+  const [panel, open] = useState<Panel | undefined>(!initial.book.expansion && window.innerWidth >= 1160 ? 'review' : undefined)
+  const [expanding, expand] = useState(false)
   const [tree, showTree] = useState(false)
   const [node, setNode] = useState<Creation>()
   const [bookForm, editBook] = useState(false)
@@ -60,10 +61,11 @@ export function useStudio(initial: Detail, back: () => void) {
     if (window.innerWidth < 1160) open(undefined)
   }
   useEffect(() => {
-    const first = initial.chapters.find(ch => ch.id === locationChapter()) || initial.chapters.at(-1)
+    const first = initial.chapters.find(ch => ch.id === locationChapter()) || (initial.book.expansion ? initial.chapters.find(ch => ch.status !== 'final') : undefined) || initial.chapters.at(-1)
     draft.open(first)
     remember(first?.id)
-    if (active) track({ ...active, output: '' })
+    if (active && active.kind !== 'expansion') track({ ...active, output: '' })
+    if (initial.book.expansion && !first) void openExpansion()
     const shortcut = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
@@ -78,10 +80,27 @@ export function useStudio(initial: Detail, back: () => void) {
   function sync(fresh: Detail) {
     set(fresh)
     const { current, dirty, saving } = draft.snapshot()
+    if (!current && fresh.book.expansion && fresh.chapters.length) choose(fresh.chapters[0])
     if (current && !dirty && !saving) {
       const found = fresh.chapters.find(ch => ch.id === current.id)
       if (found && found.rev >= current.rev) draft.open(found)
     }
+  }
+  const openExpansion = () => task.run(async () => {
+    await draft.flush()
+    open(undefined)
+    showTree(false)
+    expand(true)
+  })
+  async function syncExpansion(idx?: number) {
+    if (idx) await draft.flush()
+    const fresh = await load()
+    if (!idx) { sync(fresh); return }
+    const target = fresh.chapters.find(ch => ch.idx === idx)
+    if (!target) throw new Error('找不到对应章节，请刷新作品。')
+    set(fresh)
+    choose(target)
+    expand(false)
   }
   const refresh = () => task.run(async () => { await draft.flush(); sync(await load()) })
   const refreshImages = async () => {
@@ -134,11 +153,11 @@ export function useStudio(initial: Detail, back: () => void) {
     })
   }
   function register(run: Run) {
-    track(run)
+    if (run.kind !== 'expansion') track(run)
     set(old => replaceRun(old, run))
   }
   const start: Start = (kind, count, instruction, retry) => {
-    if (disabled || (!c && !retry)) return
+    if (data.book.expansion || kind === 'expansion' || disabled || (!c && !retry)) return
     if (kind === 'plan' && (retry ? data.chapters.find(ch => ch.id === retry.chapter_id) : c)?.locked) {
       task.setError('请先解锁对应章纲。')
       return
@@ -181,7 +200,7 @@ export function useStudio(initial: Detail, back: () => void) {
     }
   })
   useEffect(() => {
-    if (!active) return
+    if (!active || active.kind === 'expansion') return
     let ended = false
     let timer: number
     const poll = async () => {
@@ -251,5 +270,5 @@ export function useStudio(initial: Detail, back: () => void) {
       window.setTimeout(() => URL.revokeObjectURL(link.href), 10000)
     })
   }
-  return { data, set, c, state, draft, panel, open, tree, showTree, node, setNode, bookForm, editBook, mode, switchMode, selection, remote, compare, progress, track, network, active, task, disabled, ref, refresh, refreshImages, save, leave, select, create, created, toggleLock, commit, start, stop, capture, result, adopt, resolve, inspect, download, next: nextNode(data, c) }
+  return { data, set, c, state, draft, expanding, expand, openExpansion, syncExpansion, register, panel, open, tree, showTree, node, setNode, bookForm, editBook, mode, switchMode, selection, remote, compare, progress, track, network, active, task, disabled, ref, refresh, refreshImages, save, leave, select, create, created, toggleLock, commit, start, stop, capture, result, adopt, resolve, inspect, download, next: nextNode(data, c) }
 }
