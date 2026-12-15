@@ -55,6 +55,22 @@ def init():
         CREATE TABLE IF NOT EXISTS history(chapter_id TEXT REFERENCES chapters,rev INTEGER,snapshot TEXT,saved TEXT,PRIMARY KEY(chapter_id,rev));
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,book_id TEXT REFERENCES books,chapter_id TEXT REFERENCES chapters,kind TEXT,status TEXT,output TEXT DEFAULT '',error TEXT DEFAULT '',progress TEXT DEFAULT '',input INTEGER DEFAULT 0,output_tokens INTEGER DEFAULT 0,cost REAL DEFAULT 0,checkpoint TEXT,created TEXT,updated TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS active_book ON runs(book_id) WHERE status='running';
+        CREATE TABLE IF NOT EXISTS expansions(
+            book_id TEXT PRIMARY KEY REFERENCES books, source TEXT NOT NULL,
+            target INTEGER NOT NULL, chapter_words INTEGER NOT NULL,
+            revision INTEGER DEFAULT 1, plan TEXT, partial TEXT DEFAULT '{}',
+            confirmed INTEGER DEFAULT 0, complete INTEGER DEFAULT 0,
+            issues TEXT DEFAULT '[]', spending_limit REAL DEFAULT 0,
+            audit_cursor INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS expansion_reviews(
+            chapter_id TEXT REFERENCES chapters, rev INTEGER, stage TEXT,
+            ledger TEXT, issues TEXT, created TEXT, run_id TEXT REFERENCES runs);
+        CREATE INDEX IF NOT EXISTS review_chapter ON expansion_reviews(chapter_id,rev);
+        CREATE TABLE IF NOT EXISTS expansion_calls(
+            id TEXT PRIMARY KEY, run_id TEXT REFERENCES runs, stage TEXT,
+            model TEXT, reserved REAL, estimated INTEGER DEFAULT 0,
+            input INTEGER, output_tokens INTEGER, cost REAL, created TEXT);
+        CREATE INDEX IF NOT EXISTS calls_run ON expansion_calls(run_id);
         CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,book_id TEXT REFERENCES books,name TEXT,kind TEXT,chapter_id TEXT,paragraph INTEGER,prompt TEXT,url TEXT,selected INTEGER,cost REAL DEFAULT 0);
         """)
 
@@ -135,9 +151,23 @@ def chapters(c, book_id, before=2147483647):
     return result
 
 
+def is_expansion(c, bid):
+    return (
+        c.execute("SELECT 1 FROM expansions WHERE book_id=?", (bid,)).fetchone()
+        is not None
+    )
+
+
+def ordinary(c, bid):
+    if is_expansion(c, bid):
+        raise HTTPException(409, "扩写作品请在「从短篇扩写」中按确认的规划执行和复核")
+
+
 def book_data(key):
     with db(False) as c:
         data = {"book": one(c, "books", key), "chapters": chapters(c, key)}
+        if is_expansion(c, key):
+            data["book"]["expansion"] = True
         for table in ("volumes", "arcs", "assets"):
             data[table] = [
                 dict(r)

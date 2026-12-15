@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from . import manuscript as ms
 from . import provider
 from .library import append
-from .store import db, dump, insert, now, one, read_settings, update
+from .store import db, dump, insert, now, one, ordinary, read_settings, update
 
 api = APIRouter()
 
@@ -56,6 +56,7 @@ def verify(c, cp):
 def launch(c, cp):
     ch = verify(c, cp)
     bid = ch["book_id"]
+    ordinary(c, bid)
     cfg = read_settings(c)
     if not cfg["base_url"] or not cfg["model"]:
         raise HTTPException(422, "请先在设置填写文本模型地址和名称")
@@ -190,6 +191,8 @@ def retry(rid: str):
     with db() as c:
         if one(c, "runs", rid)["status"] not in ("stopped", "failed", "interrupted"):
             raise HTTPException(409, "仅可重试失败或中断的任务")
+        if one(c, "runs", rid)["kind"] == "expansion":
+            raise HTTPException(409, "请从扩写面板核对费用后继续")
         cp = checkpoint(c, rid)
         job = launch(c, cp)
     return spawn(job)

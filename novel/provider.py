@@ -206,9 +206,15 @@ def _request(settings, messages, cancelled):
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    if settings.get("max_tokens"):
+        payload["max_tokens"] = settings["max_tokens"]
     try:
         with httpx.Client(
-            timeout=httpx.Timeout(120, connect=10), follow_redirects=False
+            timeout=httpx.Timeout(120, connect=10),
+            follow_redirects=False,
+            trust_env=not url.startswith(
+                ("http://127.0.0.1:", "http://localhost:", "http://[::1]:")
+            ),
         ) as client:
             for streaming in (True, False):
                 _check(cancelled)
@@ -221,6 +227,11 @@ def _request(settings, messages, cancelled):
                             "model": settings["model"],
                             "messages": messages,
                             "stream": False,
+                            **(
+                                {"max_tokens": payload["max_tokens"]}
+                                if "max_tokens" in payload
+                                else {}
+                            ),
                         }
                         continue
                     if not response.is_success:
@@ -262,6 +273,15 @@ def generate(
     messages = _messages(kind, context, chapter, selection, instruction)
     field = _TASKS[kind][0]
     preview = _Preview(field, emit)
+    text = completion(settings, messages, cancelled, usage, preview.feed)
+    result = _result(text, kind, chapter)
+    if remaining := result[field][preview.sent :]:
+        emit(remaining)
+    _check(cancelled)
+    return result
+
+
+def completion(settings, messages, cancelled, usage, emit, *, metered=False):
     chunks = []
     counts = {}
     try:
@@ -294,18 +314,18 @@ def generate(
                 if not isinstance(chunk, str):
                     raise ValueError("模型返回的内容不是文本")
                 chunks.append(chunk)
-                preview.feed(chunk)
+                emit(chunk)
                 _check(cancelled)
         _check(cancelled)
-        result = _result("".join(chunks), kind, chapter)
-        if remaining := result[field][preview.sent :]:
-            emit(remaining)
-        _check(cancelled)
-        return result
+        return "".join(chunks)
     finally:
-        if chunks or counts:
+        if chunks or counts or metered:
+            estimated = len(counts) != 2
             if "prompt_tokens" not in counts:
                 counts["prompt_tokens"] = sum(_estimate(m["content"]) for m in messages)
             if "completion_tokens" not in counts:
                 counts["completion_tokens"] = _estimate("".join(chunks))
-            usage(counts["prompt_tokens"], counts["completion_tokens"])
+            if metered:
+                usage(counts["prompt_tokens"], counts["completion_tokens"], estimated)
+            else:
+                usage(counts["prompt_tokens"], counts["completion_tokens"])

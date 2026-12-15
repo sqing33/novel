@@ -13,8 +13,10 @@ from .store import (
     db,
     dump,
     insert,
+    is_expansion,
     now,
     one,
+    ordinary,
     read_settings,
     settings,
     touch,
@@ -96,7 +98,9 @@ def configure(body: Settings):
             config["key"] = ""
         if body.clear_image_key:
             config["image_key"] = ""
-        c.execute("INSERT OR REPLACE INTO config VALUES (1,?)", (dump(protect(config)),))
+        c.execute(
+            "INSERT OR REPLACE INTO config VALUES (1,?)", (dump(protect(config)),)
+        )
         return public(config)
 
 
@@ -173,6 +177,8 @@ def book(key: str):
 @api.patch("/books/{key}")
 def edit_book(key: str, body: Book):
     with db() as c:
+        if is_expansion(c, key):
+            raise HTTPException(409, "扩写作品的设定请在全书规划中编辑")
         touch(c, key)
         return update(c, "books", key, body.fields())
 
@@ -186,6 +192,7 @@ def owned(c, table, key, bid):
 def add_volume(key: str, body: Outline):
     with db() as c:
         one(c, "books", key)
+        ordinary(c, key)
         touch(c, key)
         return insert(c, "volumes", {"title": "新卷", **body.fields(), "book_id": key})
 
@@ -193,6 +200,7 @@ def add_volume(key: str, body: Outline):
 @api.post("/books/{key}/arcs")
 def add_arc(key: str, body: Arc):
     with db() as c:
+        ordinary(c, key)
         owned(c, "volumes", body.volume_id, key)
         touch(c, key)
         return insert(c, "arcs", {"title": "新故事弧", **body.fields(), "book_id": key})
@@ -200,6 +208,7 @@ def add_arc(key: str, body: Arc):
 
 def outline(table, key, body):
     with db() as c:
+        ordinary(c, one(c, table, key)["book_id"])
         row = update(c, table, key, body.fields())
         touch(c, row["book_id"])
         return row
@@ -216,6 +225,7 @@ def arc(key: str, body: Outline):
 
 
 def append(c, bid, values):
+    ordinary(c, bid)
     owned(c, "arcs", values["arc_id"], bid)
     touch(c, bid)
     idx = c.execute(
@@ -243,6 +253,24 @@ def edit(key: str, body: Edit):
     with db() as c:
         ch = one(c, "chapters", key)
         ms.revision(ch, body.rev)
+        bid = ch["book_id"]
+        if is_expansion(c, bid):
+            if c.execute(
+                "SELECT 1 FROM runs WHERE book_id=? AND status='running'", (bid,)
+            ).fetchone():
+                raise HTTPException(409, "请先停止扩写，保留当前修改后再保存")
+            if any(
+                k in body.fields() and body.fields()[k] != ch[k]
+                for k in ("title", "locked", "plan")
+            ):
+                raise HTTPException(409, "已确认的扩写章名与章纲已锁定")
+            edited = ms.save(c, ch, body.fields())
+            if edited["rev"] != ch["rev"]:
+                c.execute(
+                    "UPDATE expansions SET complete=0,audit_cursor=0,revision=revision+1 WHERE book_id=?",
+                    (bid,),
+                )
+            return edited
         return ms.save(c, ch, body.fields())
 
 
@@ -276,4 +304,5 @@ def accept(key: str, body: Version):
     with db() as c:
         ch = one(c, "chapters", key)
         ms.revision(ch, body.rev)
+        ordinary(c, ch["book_id"])
         return ms.commit(c, ch)
