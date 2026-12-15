@@ -13,10 +13,10 @@ from .store import chapters, dump, now, one, touch, update
 class Change(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     kind: Literal["人物", "伏笔", "信息差"]
-    name: str = Field(min_length=1, max_length=160)
-    field: str = Field(min_length=1, max_length=160)
-    value: str = Field(min_length=1, max_length=1000)
-    quote: str = Field(min_length=1, max_length=2000)
+    name: str = Field(max_length=160)
+    field: str = Field(max_length=160)
+    value: str = Field(max_length=1000)
+    quote: str = Field(max_length=2000)
 
 
 def normalize(changes):
@@ -136,7 +136,10 @@ def check(c, ch):
             warnings.append(f"可尝试具体描写替换套语「{pat}」")
     state = {key(f): f for f in facts_at(previous(c, ch))}
     seen = set()
-    for item in ch["changes"]:
+    for idx, item in enumerate(ch["changes"], 1):
+        if not all(item.values()):
+            errors.append(f"第 {idx} 条记忆尚未填完，请补齐名称、字段、值和引文")
+            continue
         k = key(item)
         label = " · ".join(k)
         if item["quote"] not in text:

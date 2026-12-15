@@ -109,6 +109,22 @@ def test_boundaries(client):
     assert ctx["tokens"] <= 256 and "世界规则" in ctx["mandatory_missing"]
 
 
+def test_partial_memory_is_saved_but_cannot_be_committed(client):
+    b, a = setup_book(client)
+    p = add(client, b, a)
+    entry = {"kind": "人物", "name": "阿青", "field": "", "value": "", "quote": ""}
+    draft = (
+        client.patch(
+            p, json={"rev": 1, "content": "阿青拿走了信。", "changes": [entry]}
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert client.get(p).json()["changes"] == [entry]
+    assert client.post(p + "/commit", json={"rev": draft["rev"]}).status_code == 422
+    assert not client.get(add(client, b, a) + "/context").json()["facts"]
+
+
 def test_settings(client):
     assert (
         client.put("/settings", json={"base_url": "http://bad.example/v1"}).status_code

@@ -59,20 +59,53 @@ function ReviewPane({ c, disabled, edit, open, commit, flush, start }: Props & {
     </section>
   </>
 }
-function MemoryPane({ c, disabled, edit, start, open }: Props & { c: Chapter }) {
+function Ledger({ data, select }: Pick<Props, 'data' | 'select'>) {
+  const [filter, setFilter] = useState('全部')
+  const [query, search] = useState('')
+  const groups = new Map<string, { entry: Change; chapter: Chapter }[]>()
+  for (const chapter of data.chapters) {
+    if (chapter.status !== 'final') continue
+    for (const entry of chapter.changes) {
+      const key = JSON.stringify([entry.kind, entry.name, entry.field])
+      const history = groups.get(key) || []
+      history.push({ entry, chapter })
+      groups.set(key, history)
+    }
+  }
+  const visible = Array.from(groups.values()).filter(rows => {
+    const { entry } = rows.at(-1)!
+    const matches = filter === '全部' || filter === entry.kind || (filter === '未收伏笔' && entry.kind === '伏笔' && !/^(已?回收|已?收束|已?解决|已?揭晓|已?废弃|已?放弃)$/.test(entry.value.trim()))
+    return matches && rows.some(({ entry }) => Object.values(entry).join(' ').includes(query.trim()))
+  })
+  return <details><summary>全书记忆台账 · {groups.size} 项</summary>
+    <div className="stack inset"><p>仅统计各章当前定稿。展开可追溯变更和原文。</p>
+      <select aria-label="记忆筛选" value={filter} onChange={e => setFilter(e.target.value)}>{['全部','人物','伏笔','未收伏笔','信息差'].map(s => <option key={s}>{s}</option>)}</select>
+      <input placeholder="搜索名称、字段或原句" value={query} onChange={e => search(e.target.value)}/>
+      {visible.length === 0 && <p>暂无匹配记忆</p>}
+      {visible.map(rows => { const { entry } = rows.at(-1)!; return <details className="card" key={JSON.stringify([entry.kind,entry.name,entry.field])}>
+        <summary>{entry.name} · {entry.field} · {entry.value}</summary>
+        {rows.map(({entry: item, chapter}) => <div className="stack inset" key={chapter.id}>
+          <button className="link small" onClick={() => select(chapter)}>第 {chapter.idx} 章 · {item.value}</button><blockquote>{item.quote}</blockquote>
+        </div>)}
+      </details> })}
+    </div>
+  </details>
+}
+function MemoryPane({ c, disabled, edit, start, open, data, select }: Props & { c: Chapter }) {
   const set = (changes: Change[]) => edit({ changes })
   function change(i: number, patch: Partial<Change>) {
     set(c.changes.map((item, j) => i === j ? { ...item, ...patch } : item))
   }
   return <><div className="stack">
-    <p>仅在定稿后生效。每条变更都需要一段能在正文中找到的原文。</p>
+    <Ledger data={data} select={select}/>
+    <p>仅在定稿后生效。每条变更都需要一段能在正文中找到的原文。伏笔请沿用同一名称和“状态”字段，收尾时填“已回收”。</p>
     <div className="pair"><button disabled={disabled || !c.content} onClick={() => start('extract')}><Sparkles/>提取记忆</button>
       <button disabled={disabled} onClick={() => set([{ kind: '人物', name: '', field: '', value: '', quote: '' }, ...c.changes])}><Plus/>添加变更</button></div>
     <button className="link small" onClick={() => open('context')}>查看前文已生效的事实</button>
   </div>
     {c.changes.map((m, i) => <fieldset key={i} className="stack card" disabled={disabled}>
       <div className="between"><strong>变更 {i + 1}</strong><button className="icon" aria-label="删除变更" onClick={() => { if (confirm('删除这条记忆变更？')) set(c.changes.filter((_, j) => j !== i)) }}><Trash2/></button></div>
-      <div className="pair"><label>类别<select value={m.kind} onChange={e => change(i, { kind: e.target.value as Change['kind'] })}><option>人物</option><option>伏笔</option><option>信息差</option></select></label>
+      <div className="pair"><label>类别<select value={m.kind} onChange={e => change(i, { kind: e.target.value as Change['kind'], ...(e.target.value === '伏笔' ? { field: '状态' } : {}) })}><option>人物</option><option>伏笔</option><option>信息差</option></select></label>
         <label>名称<input value={m.name} onChange={e => change(i, { name: e.target.value })}/></label></div>
       <label>字段<input value={m.field} onChange={e => change(i, { field: e.target.value })}/></label>
       <label>变更值<input value={m.value} onChange={e => change(i, { value: e.target.value })}/></label>
