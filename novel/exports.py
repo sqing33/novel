@@ -80,14 +80,18 @@ def _epub(data, read_png):
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr("mimetype", _TYPES["epub"], compress_type=ZIP_STORED)
         archive.writestr("META-INF/container.xml", _CONTAINER)
-        manifest = ['<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>']
+        manifest = [
+            '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+        ]
         spine = ['<itemref idref="nav"/>']
         links = []
         for i, chapter in enumerate(data["chapters"], 1):
             title = _heading(chapter)
             path = f"chapter{i}.xhtml"
             links.append(f'<li><a href="{path}">{_xml(title)}</a></li>')
-            manifest.append(f'<item id="c{i}" href="{path}" media-type="application/xhtml+xml"/>')
+            manifest.append(
+                f'<item id="c{i}" href="{path}" media-type="application/xhtml+xml"/>'
+            )
             spine.append(f'<itemref idref="c{i}"/>')
             body = [f"<h1>{_xml(title)}</h1>"]
             for block in _blocks(chapter, images[chapter["id"]]):
@@ -96,30 +100,45 @@ def _epub(data, read_png):
                     continue
                 key = f"img{len(manifest)}"
                 src = f"images/{key}.png"
-                archive.writestr("EPUB/" + src, read_png(block["id"]), compress_type=ZIP_STORED)
-                manifest.append(f'<item id="{key}" href="{src}" media-type="image/png"/>')
-                body.append(f'<figure><img src="{src}" alt="{_xml(block["name"])}"/></figure>')
+                archive.writestr(
+                    "EPUB/" + src, read_png(block["id"]), compress_type=ZIP_STORED
+                )
+                manifest.append(
+                    f'<item id="{key}" href="{src}" media-type="image/png"/>'
+                )
+                body.append(
+                    f'<figure><img src="{src}" alt="{_xml(block["name"])}"/></figure>'
+                )
             archive.writestr("EPUB/" + path, _xhtml(title, "\n".join(body)))
 
         toc = "".join(links) or '<li><a href="nav.xhtml">书名页</a></li>'
         nav = f'<h1>{_xml(book["title"])}</h1><nav epub:type="toc"><h2>目录</h2><ol>{toc}</ol></nav>'
         archive.writestr("EPUB/nav.xhtml", _xhtml(book["title"], nav))
         modified = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        archive.writestr("EPUB/book.opf", f"""<?xml version="1.0" encoding="UTF-8"?>
+        archive.writestr(
+            "EPUB/book.opf",
+            f"""<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:identifier id="uid">{_xml(book['id'])}</dc:identifier>
-<dc:title>{_xml(book['title'])}</dc:title><dc:language>zh-CN</dc:language>
+<dc:identifier id="uid">{_xml(book["id"])}</dc:identifier>
+<dc:title>{_xml(book["title"])}</dc:title><dc:language>zh-CN</dc:language>
 <meta property="dcterms:modified">{modified}</meta></metadata>
-<manifest>{''.join(manifest)}</manifest><spine>{''.join(spine)}</spine></package>""")
+<manifest>{"".join(manifest)}</manifest><spine>{"".join(spine)}</spine></package>""",
+        )
     return output.getvalue()
 
 
 def export_book(data, fmt, read_png):
     if fmt not in _TYPES:
         raise HTTPException(400, "导出格式仅支持 txt、md 或 epub")
-    body = _epub(data, read_png) if fmt == "epub" else _text(data, fmt == "md", read_png)
+    body = (
+        _epub(data, read_png) if fmt == "epub" else _text(data, fmt == "md", read_png)
+    )
     name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", data["book"]["title"])[:64] or "novel"
-    return Response(body, media_type=_TYPES[fmt], headers={
-        "Content-Disposition": f"attachment; filename=novel.{fmt}; filename*=UTF-8''{quote(name)}.{fmt}"
-    })
+    return Response(
+        body,
+        media_type=_TYPES[fmt],
+        headers={
+            "Content-Disposition": f"attachment; filename=novel.{fmt}; filename*=UTF-8''{quote(name)}.{fmt}"
+        },
+    )

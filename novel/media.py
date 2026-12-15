@@ -31,7 +31,9 @@ class MediaRoute(APIRoute):
                 field = exc.errors()[0]["loc"][-1]
                 raise HTTPException(422, f"图片请求参数无效，请检查 {field}") from None
             except (sqlite3.Error, OSError):
-                raise HTTPException(500, "无法读写数据，请检查存储空间和目录权限") from None
+                raise HTTPException(
+                    500, "无法读写数据，请检查存储空间和目录权限"
+                ) from None
 
         return handle
 
@@ -82,14 +84,24 @@ def _normalize(raw, upstream):
         raise HTTPException(502 if upstream else 413, "图片不能超过 16 MiB")
     try:
         with Image.open(BytesIO(raw), formats=("PNG", "JPEG", "WEBP")) as image:
-            if image.width * image.height > 16_000_000 or getattr(image, "is_animated", False):
+            if image.width * image.height > 16_000_000 or getattr(
+                image, "is_animated", False
+            ):
                 raise HTTPException(bad, "只支持不超过 1600 万像素的静态图片")
             image = ImageOps.exif_transpose(image).convert("RGBA")
             image.info.clear()
             result = BytesIO()
             image.save(result, format="PNG")
-    except (Image.DecompressionBombError, OSError, SyntaxError, ValueError, OverflowError):
-        raise HTTPException(bad, "无法解码图片，请使用有效的 PNG、JPEG 或 WebP") from None
+    except (
+        Image.DecompressionBombError,
+        OSError,
+        SyntaxError,
+        ValueError,
+        OverflowError,
+    ):
+        raise HTTPException(
+            bad, "无法解码图片，请使用有效的 PNG、JPEG 或 WebP"
+        ) from None
     if result.tell() > _LIMIT:
         raise HTTPException(502 if upstream else 413, "转为 PNG 后图片超过 16 MiB")
     return result.getvalue()
@@ -97,9 +109,13 @@ def _normalize(raw, upstream):
 
 def _check(c, book_id, spec):
     one(c, "books", book_id)
-    if spec.chapter_id and not c.execute(
-        "SELECT 1 FROM chapters WHERE id=? AND book_id=?", (spec.chapter_id, book_id)
-    ).fetchone():
+    if (
+        spec.chapter_id
+        and not c.execute(
+            "SELECT 1 FROM chapters WHERE id=? AND book_id=?",
+            (spec.chapter_id, book_id),
+        ).fetchone()
+    ):
         raise HTTPException(404, "本书中找不到此章节")
     if spec.reference_id:
         ref = one(c, "assets", spec.reference_id)
@@ -120,11 +136,22 @@ def _save(book_id, spec, raw, cost=0.0, *, upstream=False):
             with path.open("xb") as target:
                 created = True
                 target.write(png)
-            asset = insert(c, "assets", {
-                "id": key, "book_id": book_id, "name": spec.name, "kind": spec.kind,
-                "prompt": spec.prompt, "url": f"/api/images/{key}", "selected": False,
-                "chapter_id": spec.chapter_id or "", "paragraph": spec.paragraph, "cost": cost,
-            })
+            asset = insert(
+                c,
+                "assets",
+                {
+                    "id": key,
+                    "book_id": book_id,
+                    "name": spec.name,
+                    "kind": spec.kind,
+                    "prompt": spec.prompt,
+                    "url": f"/api/images/{key}",
+                    "selected": False,
+                    "chapter_id": spec.chapter_id or "",
+                    "paragraph": spec.paragraph,
+                    "cost": cost,
+                },
+            )
         asset["selected"] = False
         return asset
     except Exception:
@@ -136,7 +163,9 @@ def _save(book_id, spec, raw, cost=0.0, *, upstream=False):
 def _request(client, method, url, limit, **kwargs):
     with client.stream(method, url, **kwargs) as response:
         if not response.is_success:
-            raise HTTPException(502, f"图片服务返回 HTTP {response.status_code}，请检查配置与额度")
+            raise HTTPException(
+                502, f"图片服务返回 HTTP {response.status_code}，请检查配置与额度"
+            )
         output = bytearray()
         for chunk in response.iter_bytes(chunk_size=65536):
             if len(output) + len(chunk) > limit:
@@ -153,8 +182,12 @@ def _download(url, base):
     if (target.scheme, target.host, target.port) != (base.scheme, base.host, base.port):
         if target.scheme != "https":
             raise ValueError
-        addresses = socket.getaddrinfo(target.host, target.port or 443, type=socket.SOCK_STREAM)
-        if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
+        addresses = socket.getaddrinfo(
+            target.host, target.port or 443, type=socket.SOCK_STREAM
+        )
+        if not addresses or any(
+            not ipaddress.ip_address(a[4][0]).is_global for a in addresses
+        ):
             raise ValueError
     # Use a fresh client so neither authorization nor provider cookies are sent to storage.
     with httpx.Client(timeout=60) as client:
@@ -164,24 +197,50 @@ def _download(url, base):
 def _generate(spec, ref, config):
     if not config["image_url"] or not config["image_model"]:
         raise HTTPException(400, "请先配置图片服务地址和模型")
-    direction = ("角色定妆，单人正面，背景简洁，清晰呈现面容、发型与服饰。"
-                 if spec.kind == "character" else "小说场景插图，突出人物动作、环境与光影。")
+    direction = (
+        "角色定妆，单人正面，背景简洁，清晰呈现面容、发型与服饰。"
+        if spec.kind == "character"
+        else "小说场景插图，突出人物动作、环境与光影。"
+    )
     if ref:
         direction += f"保持参考图「{ref['name']}」中的人物特征与画风一致。"
-    payload = {"model": config["image_model"], "prompt": f"{direction}\n{spec.name}\n{spec.prompt}"}
-    headers = {"Authorization": f"Bearer {config['image_key']}"} if config["image_key"] else {}
+    payload = {
+        "model": config["image_model"],
+        "prompt": f"{direction}\n{spec.name}\n{spec.prompt}",
+    }
+    headers = (
+        {"Authorization": f"Bearer {config['image_key']}"}
+        if config["image_key"]
+        else {}
+    )
     if ref:
         endpoint = "edits"
-        params = {"data": payload, "files": {"image": ("reference.png", _read_png(ref["id"]), "image/png")}}
+        params = {
+            "data": payload,
+            "files": {"image": ("reference.png", _read_png(ref["id"]), "image/png")},
+        }
     else:
         endpoint = "generations"
         params = {"json": payload}
     try:
         base = httpx.URL(config["image_url"].rstrip("/"))
-        if base.scheme not in ("http", "https") or not base.host or base.userinfo or base.query or base.fragment:
+        if (
+            base.scheme not in ("http", "https")
+            or not base.host
+            or base.userinfo
+            or base.query
+            or base.fragment
+        ):
             raise HTTPException(400, "图片服务地址无效")
         with httpx.Client(timeout=httpx.Timeout(300, connect=15)) as client:
-            raw = _request(client, "POST", f"{base}/images/{endpoint}", 2 * _LIMIT, headers=headers, **params)
+            raw = _request(
+                client,
+                "POST",
+                f"{base}/images/{endpoint}",
+                2 * _LIMIT,
+                headers=headers,
+                **params,
+            )
         item = json.loads(raw)["data"][0]
         if isinstance(item.get("b64_json"), str):
             return base64.b64decode(item["b64_json"], validate=True)
@@ -191,9 +250,21 @@ def _generate(spec, ref, config):
     except httpx.TimeoutException:
         raise HTTPException(504, "图片服务超时，请核对服务端记录后再重试") from None
     except (httpx.HTTPError, OSError):
-        raise HTTPException(502, "图片服务连接或下载失败，请检查服务地址与网络") from None
-    except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError, httpx.InvalidURL):
-        raise HTTPException(502, "图片服务未返回有效的 b64_json 或可下载的图片地址") from None
+        raise HTTPException(
+            502, "图片服务连接或下载失败，请检查服务地址与网络"
+        ) from None
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        IndexError,
+        RecursionError,
+        httpx.InvalidURL,
+    ):
+        raise HTTPException(
+            502, "图片服务未返回有效的 b64_json 或可下载的图片地址"
+        ) from None
 
 
 @api.post("/books/{id}/images")
@@ -208,12 +279,25 @@ def generate_image(id: str, spec: Picture):
 
 
 @api.post("/books/{id}/upload")
-def upload_image(id: str, file: UploadFile, kind: str = Form(), name: str = Form(),
-                 prompt: str = Form(""), chapter_id: str = Form(""), paragraph: int = Form(1),
-                 reference_id: str = Form("")):
+def upload_image(
+    id: str,
+    file: UploadFile,
+    kind: str = Form(),
+    name: str = Form(),
+    prompt: str = Form(""),
+    chapter_id: str = Form(""),
+    paragraph: int = Form(1),
+    reference_id: str = Form(""),
+):
     try:
-        spec = Picture(kind=kind, name=name, prompt=prompt, chapter_id=chapter_id,
-                       paragraph=paragraph, reference_id=reference_id)
+        spec = Picture(
+            kind=kind,
+            name=name,
+            prompt=prompt,
+            chapter_id=chapter_id,
+            paragraph=paragraph,
+            reference_id=reference_id,
+        )
     except ValidationError:
         raise HTTPException(422, "请检查图片类型、名称、描述和段落序号") from None
     return _save(id, spec, file.file.read(_LIMIT + 1))
@@ -223,7 +307,11 @@ def upload_image(id: str, file: UploadFile, kind: str = Form(), name: str = Form
 def image(id: str):
     with db(False) as c:
         one(c, "assets", id)
-    return Response(_read_png(id), media_type="image/png", headers={"X-Content-Type-Options": "nosniff"})
+    return Response(
+        _read_png(id),
+        media_type="image/png",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @api.patch("/images/{id}")
