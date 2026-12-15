@@ -58,6 +58,7 @@ export function Gallery({ data, c, flush, disabled, refreshImages }: Props) {
       <div className="pair"><label>类型<select name="kind"><option value="character">角色</option><option value="scene">场景</option></select></label>
         <label>名称<input name="name" required/></label></div>
       <label>关联章节<select value={chapter} onChange={e => assign(e.target.value)} name="chapter_id"><option value="">全书素材</option>{data.chapters.map(v => <option key={v.id} value={v.id}>{chapterName(v)}</option>)}</select></label>
+      {chapter && <small>非空行从 1 计数。选定后插入该段后，可在正文底部预览。超出范围的图片会放在章末。</small>}
       {chapter && <label>段落序号（从 1 开始）<input type="number" min="1" defaultValue="1" name="paragraph" required/></label>}
       {upload ? <label>图片文件<input name="file" type="file" accept="image/*" required/></label> : <label>参考图<select name="reference_id"><option value="">不使用</option>{data.assets.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
       <label>提示词<textarea name="prompt" rows={3} required={!upload} placeholder="角色特征、环境、构图与光影…"/></label>

@@ -41,7 +41,21 @@ function Progress({ run, desk }: { run: Run; desk: Desk }) {
     {run.kind === 'polish' && run.status === 'done' && <button className="link small" onClick={() => desk.open(desk.result ? 'polish' : 'runs')}>{desk.result ? '预览润色并采用' : '查看任务输出'}</button>}
   </section>
 }
+function ReadChapter({ c, data, close }: { c: Chapter; data: Detail; close: () => void }) {
+  const lines = c.content.split(/\r\n|[\n\r\u2028\u2029]/).filter(line => line.trim())
+  const pictures = data.assets.filter(a => a.selected && a.chapter_id === c.id)
+  const images = (n: number) => pictures.filter(a => Math.min(a.paragraph, lines.length) === n).map(a =>
+    <figure key={a.id} style={{ margin: '1.5em 0', textAlign: 'center' }}>
+      <img src={a.url} alt={a.name} style={{ maxWidth: '100%', maxHeight: '68vh', borderRadius: 6 }}/>
+      <figcaption><small>{a.name}</small></figcaption>
+    </figure>)
+  return <Modal title={c.title} close={close} wide><article style={{ fontFamily: 'serif', fontSize: 19, lineHeight: 2, overflowWrap: 'anywhere' }}>
+    {images(0)}{lines.map((line, i) => <div key={i}><div style={{ textIndent: '2em', whiteSpace: 'pre-wrap' }}>{line}</div>{images(i + 1)}</div>)}
+    {!lines.length && !pictures.length && <p>本章暂无正文或插图。</p>}
+  </article></Modal>
+}
 function Manuscript({ desk: d, c }: { desk: Desk; c: Chapter }) {
+  const [reading, read] = useState(false)
   const plan = d.mode === 'plan'
   const [size, resize] = useState(18)
   return <>
@@ -65,6 +79,8 @@ function Manuscript({ desk: d, c }: { desk: Desk; c: Chapter }) {
     {d.progress && <Progress run={d.progress} desk={d}/>}
     <footer className="editor-status between">
       <div className="row"><small>{words(c[d.mode])} 字</small><button className="icon" aria-label="缩小字号" disabled={size <= 14} onClick={() => resize(size - 2)}>A−</button><button className="icon" aria-label="放大字号" disabled={size >= 28} onClick={() => resize(size + 2)}>A+</button></div>
+      <button className="link small" onClick={() => read(true)}><BookOpen/>图文预览</button>
+      {reading && <ReadChapter c={c} data={d.data} close={() => read(false)}/>}
       <button className="link small" onClick={() => d.open('review')}><CircleCheck/>审校定稿</button>
     </footer>
   </>
