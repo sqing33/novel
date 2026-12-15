@@ -129,7 +129,7 @@ function Workspace({ initial, back, settings }: Omit<StudioProps, 'id'> & { init
       <nav className="rail" aria-label="写作工具">{tools}</nav>
     </main>
     {menu && <Modal title="写作工具" close={() => more(false)}><nav className="tool-grid">{tools}{actions}</nav></Modal>}
-    {d.node && <NodeForm key={d.node.kind} data={data} node={d.node} close={() => d.setNode(undefined)} done={d.created}/>}
+    {d.node && <NodeForm refresh={d.refresh} key={d.node.kind} data={data} node={d.node} close={() => d.setNode(undefined)} done={d.created}/>}
     {d.bookForm && <BookForm book={data.book} close={() => d.editBook(false)} done={book => { d.set(old => ({ ...old, book })); d.editBook(false) }}/>}
     {exporting && <Modal title="导出作品" close={() => show(false)}><div className="stack"><p>保存当前改动后下载作品文件。</p>
       {['txt', 'md', 'epub'].map(format => <button key={format} disabled={task.working} onClick={() => { show(false); void d.download(format) }}><Download/>{format.toUpperCase()}</button>)}</div></Modal>}

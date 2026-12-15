@@ -33,6 +33,17 @@ def snapshot(c, ch):
 
 
 def verify(c, cp):
+    if cp["kind"] in ("volume", "arc"):
+        book = one(c, "books", cp["book"])
+        if book["epoch"] != cp["epoch"]:
+            raise HTTPException(409, "设定或大纲已变化，请重新生成建议")
+        return {
+            "id": None,
+            "book_id": cp["book"],
+            "title": cp["title"],
+            "idx": 0,
+            "content": "",
+        }
     ch = one(c, "chapters", cp["chapter"])
     ms.revision(ch, cp["rev"])
     if one(c, "books", ch["book_id"])["epoch"] != cp["epoch"]:
@@ -71,6 +82,44 @@ def launch(c, cp):
 def spawn(job):
     threading.Thread(target=execute, args=(job["id"],), daemon=True).start()
     return job
+
+
+class OutlineRequest(BaseModel):
+    kind: Literal["volume", "arc"]
+    title: str = Field(min_length=1, max_length=300)
+    volume_id: str = ""
+    instruction: str = ""
+
+
+@api.post("/books/{bid}/outline")
+def suggest(bid: str, body: OutlineRequest):
+    with db() as c:
+        book = one(c, "books", bid)
+        info = {k: book[k] for k in ("title", "genre", "premise", "rules", "style")}
+        if body.kind == "arc":
+            vol = one(c, "volumes", body.volume_id)
+            if vol["book_id"] != bid:
+                raise HTTPException(422, "请选择本书的卷")
+            info["volume"] = {"title": vol["title"], "outline": vol["outline"]}
+        info["recent"] = [
+            r[0]
+            for r in c.execute(
+                "SELECT summary FROM chapters WHERE book_id=? AND status='final' ORDER BY idx DESC LIMIT 3",
+                (bid,),
+            )
+        ][::-1]
+        if ms.tokens(dump(info) + body.instruction) > book["budget"]:
+            raise HTTPException(422, "大纲素材超过预算，请精简或增加预算")
+        cp = {
+            **body.model_dump(),
+            "stage": body.kind,
+            "book": bid,
+            "epoch": book["epoch"],
+            "selection": "",
+            "material": dump(info),
+        }
+        job = launch(c, cp)
+    return spawn(job)
 
 
 @api.post("/chapters/{key}/runs")
@@ -174,20 +223,27 @@ def perform(rid):
         cp = checkpoint(c, rid)
         ch = verify(c, cp)
         cfg = read_settings(c)
-        ctx = ms.context(c, ch)
         stage = cp["stage"]
+        preview = stage in ("volume", "arc")
+        ctx = (
+            {"text": cp["material"], "mandatory_missing": []}
+            if preview
+            else ms.context(c, ch)
+        )
         if ctx["mandatory_missing"]:
             raise ValueError(
                 "预算不足，请增加上下文预算或缩短："
                 + "、".join(ctx["mandatory_missing"])
             )
         step = {
+            "volume": "卷纲建议",
+            "arc": "故事弧建议",
             "plan": "章纲",
             "draft": "正文",
             "polish": "选区润色",
             "extract": "摘要和事实",
         }[stage]
-        step = f"第 {ch['idx']} 章 · {step}"
+        step = f"{ch['title']} · {step}" if preview else f"第 {ch['idx']} 章 · {step}"
         if cp["kind"] == "batch":
             step += f"（{cp['completed'] + 1}/{cp['count']}）"
         update(
@@ -243,6 +299,19 @@ def perform(rid):
     with db() as c:
         active(c, rid)
         ch = verify(c, cp)
+        if preview:
+            update(
+                c,
+                "runs",
+                rid,
+                {
+                    "output": result["plan"],
+                    "status": "done",
+                    "progress": step + " · 待采用",
+                    "updated": now(),
+                },
+            )
+            return True
         if stage != "polish":
             ch = ms.save(c, ch, result, generated=True)
         done = cp["kind"] != "batch"

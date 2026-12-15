@@ -63,6 +63,8 @@ class FakeModel(BaseHTTPRequestHandler):
                 }
             )
         result = {
+            "volume": {"plan": "第一卷剧情"},
+            "arc": {"plan": "三个转折"},
             "plan": {"plan": f"阿青前往第{i}站，寻找密信。"},
             "draft": {
                 "content": quote
@@ -238,6 +240,20 @@ def test_stop_and_conflict(studio):
         ).status_code
         == 403
     )
+
+
+def test_outline_is_preview_only(studio):
+    c, book, _, _stub = studio
+    v = c.get(book).json()["volumes"][0]
+    for kind, expected in [("volume", "第一卷剧情"), ("arc", "三个转折")]:
+        response = c.post(
+            book + "/outline",
+            json={"kind": kind, "title": "夏夜", "volume_id": v["id"]},
+        )
+        job = wait(c, response)
+        assert job["status"] == "done" and job["output"] == expected
+    assert c.get(book).json()["volumes"][0] == v
+    assert c.get(book).json()["usage"]["input"] == 240
 
 
 def test_polish_extract(studio):

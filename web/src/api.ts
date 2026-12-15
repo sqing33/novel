@@ -34,7 +34,7 @@ export interface Chapter {
 export type Fields = Pick<Chapter, 'title' | 'plan' | 'content' | 'summary' | 'changes'>
 export interface Context { text: string; tokens: number; dropped: string[]; facts: Change[] }
 export interface Review { errors: string[]; warnings: string[] }
-export const kinds = { plan: '生成章纲', draft: '生成正文', polish: '局部润色', batch: '批量续写', extract: '提取记忆' }
+export const kinds = { volume: '卷纲建议', arc: '故事弧建议', plan: '生成章纲', draft: '生成正文', polish: '局部润色', batch: '批量续写', extract: '提取记忆' }
 export const states = { running: '进行中', failed: '失败', stopped: '已停止', done: '已完成', interrupted: '已中断' }
 export const statuses = { draft: '草稿', final: '已定稿', stale: '待复核' }
 export interface Run {
