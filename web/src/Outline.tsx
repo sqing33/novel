@@ -94,7 +94,11 @@ export function NodeForm({ node, data, done, close, refresh }: { refresh: () => 
           {suggestion.error && <div className="danger">{suggestion.error}</div>}
           {suggestion.output && <pre>{suggestion.output}</pre>}
           {suggestion.status === 'running' && <button type="button" onClick={() => void api('/runs/' + suggestion.id + '/stop','POST').catch(() => task.setError('停止失败，请查看任务记录'))}>停止生成</button>}
-          {suggestion.status === 'done' && <button type="button" onClick={() => setOutline(suggestion.output)}>采用建议并继续编辑</button>}
+          {suggestion.status === 'done' && <button type="button" onClick={() => {
+            setOutline(suggestion.output)
+            setSuggestion(undefined)
+            form.current?.querySelector('textarea')?.focus()
+          }}>采用建议并继续编辑</button>}
         </section>}
       </>}
       {task.status}<div className="actions"><Submit busy={task.working} label={existing ? '保存' : title}/></div>
