@@ -26,16 +26,25 @@ def load_book(bid, cursor):
         return chapters
 
 
+_DRAFT = (
+    "你是中文长篇小说作家。按章纲写完整中文小说正文，延续已有文风与人物认知，不重复章名。"
+    "只输出纯正文：不要标题、说明、摘要、事实清单或 JSON。\n"
+    "字数要求非常严格：正文（去掉空白）控制在 {low} 到 {high} 字之间，目标 {words} 字。"
+    "超过 {high} 字即不合格。请在约 {words} 字处结束本章。\n"
+)
+
+
 def prepare(meter, d, plan, ch, words, total, past):
     if ch["content"].strip() and ch["summary"].strip():
         return ch
     stage = "extract" if ch["content"].strip() else "draft"
     material = {"chapter": {k: ch[k] for k in ("idx", "title", "plan", "content")}}
-    prompt = provider._TASKS[stage][1] + provider._FACTS
     if stage == "draft":
         with db(False) as c:
             context = ms.context(c, ch)
-        prompt += (
+        prompt = _DRAFT.format(
+            low=words * 96 // 100, high=words * 103 // 100, words=words
+        ) + (
             "这是原作的长篇扩写，从头重构场景，不从原作结尾续写。延续视角和文风，遵守原作事实、留白和叙事边界。"
             "只写当前章，不把卷弧计划、创作新增或未来事件当作前情。只在终章完成结局，不添加后日谈。"
             "对照前章结尾、人物知情范围与伏笔，自然推进，避免重复。正文不加标题和标签。"
@@ -51,13 +60,16 @@ def prepare(meter, d, plan, ch, words, total, past):
             previous_end=past[-1]["content"][-800:] if past else "",
             history=continuity._select(continuity._memory(past), ch["plan"], 2400),
         )
-    raw = meter(stage, prompt, material)
-    # A usable body must survive bad metadata and a subsequent review failure.
-    if stage == "draft":
-        content = provider._string(raw, "content")
+        # 部分模型（如 deepseek-v4.1-flash）在创作长文时会忽略 JSON 包裹，直接输出正文。
+        # 先按纯正文接收并保存，再用独立的提取阶段生成摘要和事实台账。
+        content = meter("draft", prompt, material, plain=True).strip()
         with db() as c:
             jobs.active(c, meter.rid)
             ch = ms.save(c, ch, {"content": content}, generated=True)
+        stage = "extract"
+        material = {"chapter": {k: ch[k] for k in ("idx", "title", "plan", "content")}}
+    prompt = provider._TASKS[stage][1] + provider._FACTS
+    raw = meter(stage, prompt, material)
     values = provider._result(dump(raw), stage, ch)
     with db() as c:
         jobs.active(c, meter.rid)

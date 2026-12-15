@@ -31,6 +31,7 @@ class Fixture:
         self.release = threading.Event()
         self.called = threading.Event()
         self.calls = []
+        self.extract_failed = set()
 
     def create(self, n=4, words=300):
         r = self.client.post(
@@ -134,12 +135,11 @@ class Fixture:
                 )
                 + "。"
             )
-            return {
-                "content": text,
-                "summary": "飞行",
-                "changes": [] if i != self.malformed else None,
-            }
+            return text
         if stage == "extract":
+            if i == self.malformed and i not in self.extract_failed:
+                self.extract_failed.add(i)
+                return {"summary": "飞行", "changes": None}
             return {"summary": "改后", "changes": []}
         quote = m["chapter"]["content"][:4]
         issues = []
@@ -181,7 +181,8 @@ class Fixture:
             self.release.wait(8)
         if (stage, i) == self.fail:
             raise ValueError("模拟断流")
-        raw = store.dump(self.respond(stage, m, i))
+        reply = self.respond(stage, m, i)
+        raw = reply if isinstance(reply, str) else store.dump(reply)
         yield {
             "choices": [{"message": {"content": raw}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 50},
@@ -249,7 +250,7 @@ def test_review_stop_and_revision_history(studio):
     f.change(2)
     assert f.run("finish")["status"] == "done"
     assert f.details()["complete"] and f.details()["words"] == 1200
-    assert f.calls.count(("draft", 2)) == 1 and f.calls.count(("extract", 2)) == 1
+    assert f.calls.count(("draft", 2)) == 1 and f.calls.count(("extract", 2)) == 2
     snapshots = {row["rev"]: row for row in f.client.get(path + "/history").json()}
     assert snapshots[second["rev"]]["content"] == second["content"]
     assert any(x["issues"] for x in f.client.get(f.path + "/evidence").json())
@@ -339,7 +340,7 @@ def test_correcting_other_side_of_conflict_permits_review(studio, monkeypatch):
 
     def historical(stage, m, i):
         result = respond(stage, m, i)
-        if result.get("issues"):
+        if isinstance(result, dict) and result.get("issues"):
             result["issues"][0].update(other=1, evidence=old)
         return result
 
