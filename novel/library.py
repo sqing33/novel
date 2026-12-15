@@ -36,6 +36,7 @@ class Settings(BaseModel):
     input_price: float | None = Field(None, ge=0, allow_inf_nan=False)
     output_price: float | None = Field(None, ge=0, allow_inf_nan=False)
     image_price: float | None = Field(None, ge=0, allow_inf_nan=False)
+    reasoning_effort: str | None = Field(None, max_length=20)
     clear_key: bool = False
     clear_image_key: bool = False
 
@@ -64,6 +65,15 @@ def configure(body: Settings):
                 v = v.strip()
             if k in ("key", "image_key") and not v:
                 continue
+            if k == "reasoning_effort" and v not in (
+                "",
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+            ):
+                raise HTTPException(422, "思考强度可选 none、minimal、low、medium、high 或留空")
             if k in ("base_url", "image_url"):
                 v = v.rstrip("/")
                 if v:

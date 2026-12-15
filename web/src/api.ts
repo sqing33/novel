@@ -112,6 +112,7 @@ export interface Settings {
   input_price: number
   output_price: number
   image_price: number
+  reasoning_effort: string
 }
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message) }

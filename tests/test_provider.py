@@ -131,6 +131,22 @@ def test_fallback_without_key_and_estimation(run):
     assert len(costs) == 1 and min(costs[0]) > 0
 
 
+def test_reasoning_effort_is_forwarded_when_configured(run):
+    call, _, _ = run
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return reply('{"plan":"雪停"}')
+
+    assert call(handler, settings=SETTINGS | {"reasoning_effort": "none"}) == {
+        "plan": "雪停"
+    }
+    assert seen[0]["reasoning_effort"] == "none"
+    assert call(handler, settings=SETTINGS | {"reasoning_effort": ""}) == {"plan": "雪停"}
+    assert "reasoning_effort" not in seen[1]
+
+
 def test_ignored_stream_extract_includes_whole_chapter(run):
     call, emitted, costs = run
     data = {

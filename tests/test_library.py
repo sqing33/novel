@@ -149,6 +149,9 @@ def test_settings(client):
     with store.db(False) as c:
         assert "dummy" not in c.execute("SELECT value FROM config").fetchone()[0]
     assert store.settings()["key"] == "dummy"
+    assert client.put("/settings", json={"reasoning_effort": "none"}).json()["reasoning_effort"] == "none"
+    assert client.put("/settings", json={"reasoning_effort": "max"}).status_code == 422
+    assert client.put("/settings", json={"reasoning_effort": ""}).json()["reasoning_effort"] == ""
     assert client.put("/settings", json={"key": ""}).json()["has_key"]
     assert not client.put(
         "/settings", json={"base_url": "https://b.example/v1"}

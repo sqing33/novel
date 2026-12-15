@@ -212,6 +212,8 @@ def _request(settings, messages, cancelled):
     }
     if settings.get("max_tokens"):
         payload["max_tokens"] = settings["max_tokens"]
+    if settings.get("reasoning_effort"):
+        payload["reasoning_effort"] = settings["reasoning_effort"]
     try:
         with httpx.Client(
             timeout=httpx.Timeout(120, connect=10),
@@ -234,11 +236,11 @@ def _request(settings, messages, cancelled):
                             "model": settings["model"],
                             "messages": messages,
                             "stream": False,
-                            **(
-                                {"max_tokens": payload["max_tokens"]}
-                                if "max_tokens" in payload
-                                else {}
-                            ),
+                            **{
+                                k: payload[k]
+                                for k in ("max_tokens", "reasoning_effort")
+                                if k in payload
+                            },
                         }
                         continue
                     if not response.is_success:

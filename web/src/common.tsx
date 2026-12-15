@@ -103,6 +103,14 @@ export function SettingsForm({ close }: { close: () => void }) {
           <label>模型名称<input name={prefix + 'model'} defaultValue={prefix ? settings.image_model : settings.model}/></label>
           <label>API Key<input type="password" name={prefix + 'key'} autoComplete="new-password" placeholder={(prefix ? settings.has_image_key : settings.has_key) ? '已配置，留空不改' : '未配置'}/></label>
         </div>
+        {!prefix && <label>思考强度（写作模型）<select name="reasoning_effort" defaultValue={settings.reasoning_effort}>
+          <option value="">默认（不传）</option>
+          <option value="none">关闭思考（none）</option>
+          <option value="minimal">minimal</option>
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+        </select></label>}
         {(prefix ? settings.has_image_key : settings.has_key) && <label className="check"><input type="checkbox" name={'clear_' + prefix + 'key'}/>清除已存密钥</label>}
       </section>)}
       <p className="warning">更改接口地址会清空对应的旧密钥。如需继续使用，请填写新密钥。</p>

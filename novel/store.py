@@ -125,6 +125,7 @@ DEFAULTS = {
     "input_price": 0.0,
     "output_price": 0.0,
     "image_price": 0.0,
+    "reasoning_effort": "",
 }
 
 
