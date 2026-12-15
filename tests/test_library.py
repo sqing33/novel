@@ -1,6 +1,7 @@
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
 from novel import library, store
 
 
@@ -40,17 +41,27 @@ def test_recompute(client):
         ["持有", "遗失", ""],
     ):
         values = (
-            [dict(kind="人物", name="何青", field="铜钥匙", value=val, quote=text)]
+            [
+                {
+                    "kind": "人物",
+                    "name": "何青",
+                    "field": "铜钥匙",
+                    "value": val,
+                    "quote": text,
+                }
+            ]
             if val
             else []
         )
         saved = client.patch(
-            path, json=dict(rev=1, content=text, summary=text, changes=values)
+            path, json={"rev": 1, "content": text, "summary": text, "changes": values}
         ).json()
         assert client.post(path + "/commit", json={"rev": saved["rev"]}).is_success
     assert client.get(paths[2] + "/context").json()["facts"][0]["value"] == "遗失"
-    assert client.patch(paths[0], json=dict(rev=2, content="过时")).status_code == 409
-    updated = client.patch(paths[0], json=dict(rev=3, content="何青两手空空。")).json()
+    assert client.patch(paths[0], json={"rev": 2, "content": "过时"}).status_code == 409
+    updated = client.patch(
+        paths[0], json={"rev": 3, "content": "何青两手空空。"}
+    ).json()
     assert updated["changes"] == [] and updated["summary"] == ""
     assert not client.get(paths[2] + "/context").json()["facts"]
     later = client.get(paths[1]).json()
@@ -79,9 +90,13 @@ def test_boundaries(client):
             "locked": True,
             "content": "不禁起身。",
             "changes": [
-                dict(
-                    kind="伏笔", name="雨", field="状态", value="埋下", quote="根本没写"
-                )
+                {
+                    "kind": "伏笔",
+                    "name": "雨",
+                    "field": "状态",
+                    "value": "埋下",
+                    "quote": "根本没写",
+                }
             ],
         },
     ).json()

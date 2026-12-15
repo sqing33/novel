@@ -5,8 +5,9 @@ import os
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+
 from fastapi import HTTPException
 
 
@@ -19,7 +20,7 @@ def uid():
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
 def dump(value):
@@ -96,17 +97,17 @@ def touch(c, book_id):
     c.execute("UPDATE books SET updated=?,epoch=epoch+1 WHERE id=?", (now(), book_id))
 
 
-DEFAULTS = dict(
-    base_url="",
-    model="",
-    key="",
-    image_url="",
-    image_model="",
-    image_key="",
-    input_price=0.0,
-    output_price=0.0,
-    image_price=0.0,
-)
+DEFAULTS = {
+    "base_url": "",
+    "model": "",
+    "key": "",
+    "image_url": "",
+    "image_model": "",
+    "image_key": "",
+    "input_price": 0.0,
+    "output_price": 0.0,
+    "image_price": 0.0,
+}
 
 
 def read_settings(c):

@@ -1,0 +1,65 @@
+"""Same-origin loopback application. Run a single worker per library."""
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from . import jobs, library, media, store
+
+
+@asynccontextmanager
+async def lifespan(app):
+    store.init()
+    store.recover()
+    yield
+
+
+app = FastAPI(
+    title="墨卷", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+)
+app.add_middleware(
+    TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
+)
+
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if (
+        origin and origin != "http://" + request.headers.get("host", "")
+    ) or request.headers.get("sec-fetch-site") == "cross-site":
+        return JSONResponse({"detail": "仅允许本机同源访问"}, 403)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'"
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation(request: Request, exc: RequestValidationError):
+    first = exc.errors()[0]
+    field = ".".join(str(i) for i in first["loc"])
+    return JSONResponse({"detail": f"请检查字段 {field} 的值和格式"}, 422)
+
+
+for router in (library.api, jobs.api, media.api):
+    app.include_router(router, prefix="/api")
+
+static = Path(__file__).resolve().parents[1] / "web" / "dist"
+if (static / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=static, html=True))
+else:
+
+    @app.get("/")
+    def build_hint():
+        return {
+            "detail": "请先在项目根执行 pnpm --dir web install --frozen-lockfile 和 pnpm --dir web build，然后重启。"
+        }

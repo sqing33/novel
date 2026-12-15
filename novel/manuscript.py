@@ -3,8 +3,10 @@
 import re
 from collections import Counter
 from typing import Literal
+
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
 from .store import chapters, dump, now, one, touch, update
 
 
@@ -106,7 +108,7 @@ def check(c, ch):
     if re.search(
         r"---CHANGES---|<think>|</think>|^#{0,3}\s*(?:系统提示词|system prompt)\s*[:：]",
         text,
-        re.M | re.I,
+        re.MULTILINE | re.IGNORECASE,
     ):
         errors.append("正文含模型协议或内部提示，请移除")
     if len(text) < 300:
@@ -230,10 +232,12 @@ def context(c, ch):
         last = accepted[-1]
         add("最近定稿摘要", last["summary"][:500], True)
         add("最近定稿结尾", last["content"][-800:], True)
-        for p in reversed(accepted[-5:-1]):
+        for p in reversed(accepted[-4:-1]):
             add(f"第{p['idx']}章摘要", p["summary"][:350], True)
-        older = accepted[:-5]
-        for end in range(len(older), 0, -20):
+        older = accepted[:-4]
+        # Only include completed 20-chapter blocks. Current-window details are in facts.
+        boundary = len(older) // 20 * 20
+        for end in range(boundary, 0, -20):
             block = older[max(0, end - 20) : end]
             add(
                 f"回顾 {block[0]['idx']}–{block[-1]['idx']}",
@@ -243,11 +247,11 @@ def context(c, ch):
     if len(accepted) != len(past):
         dropped.append("未定稿或待复核的前章已排除")
     text = "".join(parts)
-    return dict(
-        text=text,
-        tokens=tokens(text),
-        budget=budget,
-        dropped=dropped,
-        facts=facts,
-        mandatory_missing=mandatory,
-    )
+    return {
+        "text": text,
+        "tokens": tokens(text),
+        "budget": budget,
+        "dropped": dropped,
+        "facts": facts,
+        "mandatory_missing": mandatory,
+    }

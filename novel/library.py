@@ -2,11 +2,14 @@
 
 import json
 from urllib.parse import urlsplit
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+
+from . import manuscript as ms
 from .store import (
-    db,
     book_data,
+    db,
     dump,
     insert,
     now,
@@ -16,7 +19,6 @@ from .store import (
     touch,
     update,
 )
-from . import manuscript as ms
 
 api = APIRouter()
 
