@@ -88,6 +88,14 @@ def test_open_thread_requires_real_quote_and_only_blocks_ending():
     assert not local(plan(2), rows, True)
 
 
+def test_open_thread_closes_with_prefixed_status_and_extended_name():
+    opened = dict(thread("埋下", "笔帽掉了"), name="笔帽")
+    closed = dict(thread("回收：最后一章取回", "她收起笔帽"), name="蓝色笔帽")
+    rows = [chapter(1, "笔帽掉了", opened), chapter(2, "她收起笔帽")]
+    rows[1]["ledger"] = {"events": [closed]}
+    assert not local(plan(2, words=3), rows, True)
+
+
 def test_review_recalls_distant_evidence_and_rechecks_only_current_revision():
     source = "无人知道来历。"
     old = "信封上的字是蓝色的。"
