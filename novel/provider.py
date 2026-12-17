@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterator
 
 import httpx
 
+from . import ledger
+
 _TASKS = {
     "volume": (
         "plan",
@@ -55,6 +57,7 @@ def _messages(kind, context, chapter, selection, instruction):
     )
     if kind in ("draft", "extract"):
         prompt += _FACTS
+        prompt += ledger.HARD_RULES
     data = {
         "context": context,
         "chapter": {

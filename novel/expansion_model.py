@@ -53,14 +53,18 @@ class Meter:
         )
 
     def __call__(self, stage, instruction, material, *, plain=False):
+        words = material.get("words") if isinstance(material, dict) else 0
+        if not isinstance(words, (int, float)) or words <= 0:
+            words = 2500
+        long_form = min(24000, int(3000 + 3 * words))
         cap = {
             "blueprint": 12000,
             "outline": 8192,
             "review": 4096,
-            "draft": min(24000, 3000 + 3 * material["words"])
-            if stage == "draft"
-            else 0,
-            "extract": 4096,
+            "draft": long_form if stage == "draft" else 0,
+            "expand": long_form,
+            "repair": long_form,
+            "extract": 6144,
         }.get(stage, 8192)
         msgs = [
             {
@@ -83,6 +87,8 @@ class Meter:
                     "outline": "编排章纲",
                     "review": "核查证据",
                     "draft": "撰写正文",
+                    "expand": "扩写本章",
+                    "repair": "自动修订",
                     "extract": "更新记忆",
                 }.get(stage, stage),
             )

@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from . import blueprint, jobs, store
+from . import blueprint, jobs, ledger, store
 from .expansion_model import Meter, authorized, usage
 from .store import db, dump, insert, now, one, touch
 
@@ -30,7 +30,7 @@ class EditPlan(BaseModel):
 
 class Dispatch(BaseModel):
     revision: int
-    action: Literal["plan", "write", "finish", "audit"]
+    action: Literal["plan", "write", "finish", "audit", "repair"]
     count: int = Field(10, ge=1, le=100)
     limit: float = Field(gt=0, allow_inf_nan=False)
     consent: bool = False
@@ -109,6 +109,18 @@ def create(body: Source):
 def detail(bid: str):
     with db(False) as c:
         return details(c, bid)
+
+
+@api.get("/books/{bid}/ledger")
+def story_ledger(bid: str, through: int | None = None):
+    """固定结构故事状态账本，供其他模块自诊断、审校与界面读取。"""
+    with db() as c:
+        if store.one(c, "books", bid) is None:
+            raise HTTPException(404, "找不到指定书籍")
+        state = ledger.load(c, bid, through=through)
+        if state.get("through_chapter"):
+            ledger.persist(c, bid, through=through)
+        return state
 
 
 @api.get("/books/{bid}/expansion/evidence")

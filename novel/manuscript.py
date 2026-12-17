@@ -7,7 +7,8 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from .store import chapters, dump, now, one, touch, update
+from . import ledger
+from .store import chapters, dump, is_expansion, now, one, touch, update
 
 
 class Change(BaseModel):
@@ -72,7 +73,9 @@ def save(c, ch, changes, *, generated=False):
                 )
         values["status"] = "draft"
     touch(c, ch["book_id"])
-    return update(c, "chapters", ch["id"], {**values, "rev": ch["rev"] + 1})
+    saved = update(c, "chapters", ch["id"], {**values, "rev": ch["rev"] + 1})
+    ledger.save_delta(c, saved, None)
+    return saved
 
 
 def previous(c, ch):
@@ -171,16 +174,20 @@ def commit(c, ch):
         raise HTTPException(422, "；".join(report["errors"]))
     history(c, ch)
     touch(c, ch["book_id"])
-    return update(
+    old_rev = ch["rev"]
+    saved = update(
         c,
         "chapters",
         ch["id"],
         {
-            "rev": ch["rev"] + 1,
+            "rev": old_rev + 1,
             "status": "final",
             "summary": ch["summary"].strip() or excerpt(ch["content"].strip()),
         },
     )
+    ledger.carry(c, ch["id"], old_rev, saved["rev"])
+    ledger.persist(c, ch["book_id"], saved["idx"])
+    return saved
 
 
 def tokens(s):
@@ -224,6 +231,10 @@ def context(c, ch):
     add("禁用词", book["banned"])
     add("当前章纲", f"第 {ch['idx']} 章 {ch['title']}\n{ch['plan']}")
     mandatory = list(dropped)
+    if not is_expansion(c, ch["book_id"]):
+        state = ledger.load(c, ch["book_id"], through=ch["idx"] - 1)
+        if state.get("through_chapter"):
+            add("故事状态账本", ledger.render(state, focus=ch["plan"], limit=3200), True)
     for f in sorted(facts, key=lambda x: x["name"] not in ch["plan"]):
         add(
             f"{f['kind']} · 第{f['source']}章",
