@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import expansion, jobs, library, media, store
+from . import expansion, jobs, library, media, quality_api, store
 
 
 @asynccontextmanager
@@ -60,7 +60,7 @@ async def validation(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": f"请检查字段 {field} 的值和格式"}, 422)
 
 
-for router in (library.api, jobs.api, media.api, expansion.api):
+for router in (library.api, jobs.api, media.api, expansion.api, quality_api.api):
     app.include_router(router, prefix="/api")
 
 static = Path(__file__).resolve().parents[1] / "web" / "dist"

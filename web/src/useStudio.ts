@@ -270,5 +270,18 @@ export function useStudio(initial: Detail, back: () => void) {
       window.setTimeout(() => URL.revokeObjectURL(link.href), 10000)
     })
   }
-  return { data, set, c, state, draft, expanding, expand, openExpansion, syncExpansion, register, panel, open, tree, showTree, node, setNode, bookForm, editBook, mode, switchMode, selection, remote, compare, progress, track, network, active, task, disabled, ref, refresh, refreshImages, save, leave, select, create, created, toggleLock, commit, start, stop, capture, result, adopt, resolve, inspect, download, next: nextNode(data, c) }
+  function startQuality(endpoint: string, body: unknown) {
+    if (disabled) return
+    void task.run(async () => {
+      await draft.flush()
+      const run = await api<Run>(endpoint, 'POST', body)
+      register(run)
+      if (run.status !== 'running') {
+        const full = await api<Run>('/runs/' + run.id)
+        track(full)
+        sync(replaceRun(await load(), full))
+      }
+    })
+  }
+  return { data, set, c, state, draft, expanding, expand, openExpansion, syncExpansion, register, panel, open, tree, showTree, node, setNode, bookForm, editBook, mode, switchMode, selection, remote, compare, progress, track, network, active, task, disabled, ref, refresh, refreshImages, save, leave, select, create, created, toggleLock, commit, start, stop, capture, result, adopt, resolve, inspect, download, startQuality, next: nextNode(data, c) }
 }

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -9,7 +10,7 @@ from urllib.parse import quote
 
 import httpx
 
-API = "http://127.0.0.1:8765/api/"
+API = (os.environ.get("NOVEL_API") or "http://127.0.0.1:8765").rstrip("/") + "/api/"
 JOBS = {
     "plan": "生成章纲",
     "draft": "生成正文",
@@ -23,6 +24,16 @@ def positive(value: str) -> int:
     if not value.isdecimal() or int(value) < 1:
         raise argparse.ArgumentTypeError("章数必须为正整数")
     return int(value)
+
+
+def chapter_list(value: str) -> list[int]:
+    try:
+        parts = [int(item.strip()) for item in value.replace("，", ",").split(",") if item.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError("章节号请使用逗号分隔的正整数，如 339,343") from None
+    if not parts or any(item < 1 for item in parts):
+        raise argparse.ArgumentTypeError("章节号请使用逗号分隔的正整数，如 339,343")
+    return sorted(set(parts))
 
 
 def parser() -> argparse.ArgumentParser:
@@ -95,6 +106,36 @@ def parser() -> argparse.ArgumentParser:
     command("history", "查看章节历史版本", "章节")
     command("check", "检查章节，有错误时退出码为 1", "章节")
     command("commit", "提交章节定稿", "章节")
+    p = command("diagnose", "调用模型诊断指定章节，输出结构化问题清单", "章节")
+    p.add_argument("--instruction", help="补充诊断关注点")
+    p.add_argument("--no-wait", action="store_true", help="返回运行 ID 和初始状态，不等待完成")
+    p = command("fix", "一键修复指定章节：按问题清单局部改写或整章重生成，并自动复审", "章节")
+    p.add_argument("--mode", choices=("auto", "local", "regenerate"), default="auto", help="修复方式，默认按诊断建议自动选择")
+    p.add_argument("--attempts", type=int, choices=range(1, 6), default=4, help="修复重试上限，默认 4 次")
+    p.add_argument("--instruction", help="补充修复要求")
+    p.add_argument("--no-wait", action="store_true", help="返回运行 ID 和初始状态，不等待完成")
+    command("repairs", "查看章节的修复记录", "章节")
+    p = command("flag", "标记章节待处理", "章节")
+    p.add_argument("--reason", default="", help="标记原因")
+    command("unflag", "取消章节标记", "章节")
+    p = command("scan", "批量诊断书籍章节，输出结构化问题清单", "书籍")
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--chapters", type=chapter_list, help="章节号列表，如 339,343,346,351")
+    group.add_argument("--flagged", action="store_true", help="诊断已标记章节")
+    group.add_argument("--unfinal", action="store_true", help="诊断未定稿或待复核章节")
+    group.add_argument("--all", action="store_true", help="诊断全书章节")
+    p.add_argument("--instruction", help="补充诊断关注点")
+    p.add_argument("--no-wait", action="store_true", help="返回运行 ID 和初始状态，不等待完成")
+    command("issues", "查看书籍最新问题清单", "书籍")
+    p = command("repair", "批量修复书籍中已标记或指定的章节", "书籍")
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--flagged", action="store_true", help="批量修复已标记章节")
+    group.add_argument("--chapters", type=chapter_list, help="章节号列表，如 339,343")
+    p.add_argument("--mode", choices=("auto", "local", "regenerate"), default="auto", help="修复方式")
+    p.add_argument("--attempts", type=int, choices=range(1, 6), default=4, help="每章修复重试上限")
+    p.add_argument("--instruction", help="补充修复要求")
+    p.add_argument("--no-wait", action="store_true", help="返回运行 ID 和初始状态，不等待完成")
+    command("rollback", "回滚一次修复，恢复修复前原件", "修复记录")
     for name, label in JOBS.items():
         p = command(name, label, "章节")
         p.add_argument("--instruction", help="追加写作要求")
@@ -238,6 +279,46 @@ def execute(client, args):
             raise ValueError("重试批量续写会自动定稿，请加 --yes 确认。")
         run = client.post(f"{path}/{cmd}").raise_for_status().json()
         return run_result(client, run, cmd == "retry" and not args.no_wait)
+    if cmd == "rollback":
+        return client.post(f"repairs/{ident}/rollback").raise_for_status().json()
+    if cmd in ("scan", "issues", "repair"):
+        if cmd == "issues":
+            return client.get(f"{book}/issues").raise_for_status().json()
+        payload = {}
+        if cmd == "scan":
+            if args.chapters:
+                payload["chapters"] = args.chapters
+            elif args.all:
+                payload["scope"] = "all"
+            elif args.unfinal:
+                payload["scope"] = "unfinal"
+            else:
+                payload["scope"] = "flagged"
+            if args.instruction:
+                payload["instructions"] = args.instruction
+            endpoint = f"{book}/diagnose"
+        else:
+            if args.chapters:
+                payload["chapters"] = args.chapters
+            payload["mode"] = args.mode
+            payload["max_attempts"] = args.attempts
+            if args.instruction:
+                payload["instructions"] = args.instruction
+            endpoint = f"{book}/repair"
+        run = client.post(endpoint, json=payload).raise_for_status().json()
+        run = run_result(client, run, not args.no_wait)
+        if args.no_wait or run["status"] == "running":
+            return run
+        if cmd == "scan":
+            return {
+                "run": run,
+                "issues": client.get(f"{book}/issues").raise_for_status().json(),
+            }
+        repairs = client.get(f"{book}/repairs").raise_for_status().json()
+        return {
+            "run": run,
+            "repairs": [item for item in repairs if item.get("run_id") == run["id"]],
+        }
 
     chapter = f"chapters/{ident}"
     if cmd == "read":
@@ -246,6 +327,36 @@ def execute(client, args):
         return client.get(f"{chapter}/{cmd}").raise_for_status().json()
     if cmd == "check":
         return client.post(f"{chapter}/check").raise_for_status().json()
+    if cmd == "repairs":
+        return client.get(f"{chapter}/repairs").raise_for_status().json()
+    if cmd in ("flag", "unflag"):
+        payload = {"flagged": cmd == "flag"}
+        if cmd == "flag":
+            payload["reason"] = args.reason
+        return client.post(f"{chapter}/flag", json=payload).raise_for_status().json()
+    if cmd in ("diagnose", "fix"):
+        if cmd == "diagnose":
+            payload = {}
+            if args.instruction:
+                payload["instructions"] = args.instruction
+            endpoint = f"{chapter}/diagnose"
+        else:
+            payload = {"mode": args.mode, "max_attempts": args.attempts}
+            if args.instruction:
+                payload["instructions"] = args.instruction
+            endpoint = f"{chapter}/repair"
+        run = client.post(endpoint, json=payload).raise_for_status().json()
+        run = run_result(client, run, not args.no_wait)
+        if args.no_wait or run["status"] == "running":
+            return run
+        if cmd == "diagnose":
+            return {
+                "run": run,
+                "report": client.get(f"{chapter}/diagnosis").raise_for_status().json(),
+            }
+        repairs = client.get(f"{chapter}/repairs").raise_for_status().json()
+        match = next((item for item in repairs if item.get("run_id") == run["id"]), None)
+        return {"run": run, "repair": match or (repairs[0] if repairs else None)}
     rev = (
         args.rev
         if args.rev is not None
@@ -282,6 +393,88 @@ def execute(client, args):
     return run_result(client, run, not args.no_wait)
 
 
+SEVERITY_LABEL = {"high": "高", "medium": "中", "low": "低"}
+FIX_LABEL = {"local": "局部改写", "regenerate": "整章重生成"}
+REPAIR_LABEL = {
+    "fixed": "已修复并通过复审",
+    "clean": "无需修复",
+    "failed": "未通过",
+    "running": "进行中",
+    "stopped": "已停止",
+}
+
+
+def render_issues(issues, *, indent=""):
+    lines = []
+    for issue in issues:
+        severity = SEVERITY_LABEL.get(issue.get("severity"), issue.get("severity", ""))
+        paragraph = issue.get("paragraph") or 0
+        location = f"第{paragraph}段" if paragraph else "全章"
+        fix = FIX_LABEL.get(issue.get("fix"), issue.get("fix", ""))
+        lines.append(indent + f"[{severity}] {issue.get('type', '其他')} · {location} · 建议{fix}")
+        lines.append(indent + f"  问题：{issue.get('message', '')}")
+        if issue.get("quote"):
+            lines.append(indent + f"  原文：{issue['quote']}")
+        if issue.get("evidence"):
+            lines.append(
+                indent
+                + f"  依据：第{issue.get('other', 0)}章「{issue['evidence']}」"
+            )
+        lines.append(indent + f"  修法：{issue.get('suggestion', '')}")
+    return lines
+
+
+def render_report(entry, prefix="第"):
+    idx = entry.get("chapter_idx") or entry.get("idx")
+    title = entry.get("title", "")
+    lines = [f"{prefix}{idx}章 {title}".strip()]
+    if entry.get("stale"):
+        lines.append("  诊断基于旧版本，建议重新诊断。")
+    if entry.get("summary"):
+        lines.append(f"  判断：{entry['summary']}")
+    issues = entry.get("issues", [])
+    if not issues:
+        lines.append("  未检出问题。")
+    else:
+        lines.extend(render_issues(issues, indent="  "))
+    return lines
+
+
+def render_repair(record):
+    label = REPAIR_LABEL.get(record.get("status"), record.get("status", ""))
+    lines = [
+        (
+            f"修复 {record.get('id')} · 第{record.get('chapter_idx')}章 · {label} · "
+            f"{record.get('attempts', 0)}/{record.get('max_attempts', 0)} 次 · "
+            f"版本 {record.get('before_rev')} → {record.get('after_rev')}"
+        )
+    ]
+    if record.get("rolled_back"):
+        lines.append(f"  已于 {record['rolled_back']} 回滚")
+    if record.get("error"):
+        lines.append(f"  错误：{record['error']}")
+    for step in record.get("steps", []):
+        action = step.get("action", "")
+        lines.append(
+            f"  第 {step.get('attempt')} 次：{action} · 修订 {len(step.get('issue_ids', []))} 个问题"
+        )
+        if action == "local":
+            for item in step.get("replacements", []):
+                lines.append(f"    · 第{item.get('paragraph')}段改写")
+        if step.get("after_chars"):
+            lines.append(f"    · 重生成后 {step['after_chars']} 字，版本 {step.get('after_rev')}")
+    remaining = record.get("issues_after") or []
+    if remaining:
+        if record.get("status") == "fixed":
+            lines.append("  本次诊断问题已修复；复审另发现以下问题（已保留标记供下一轮处理）：")
+        else:
+            lines.append("  修复后仍存问题：")
+        lines.extend(render_issues(remaining, indent="    "))
+    elif record.get("status") in ("fixed", "clean"):
+        lines.append("  复审通过，无剩余问题。")
+    return lines
+
+
 def display(args, result):
     if getattr(args, "json", False):
         print(json.dumps(result, ensure_ascii=False))
@@ -304,6 +497,65 @@ def display(args, result):
             print(
                 f"运行 {run['id']}  {run['kind']}  {run['status']}（章 {run['chapter_id']}）"
             )
+    elif args.command in ("diagnose", "scan", "fix", "repair") and "run" not in result:
+        print(
+            f"运行 {result['id']} · {result.get('kind')} · {result.get('status')}\n"
+            f"{result.get('progress', '')}"
+        )
+        if result.get("error"):
+            print(f"错误：{result['error']}")
+    elif args.command == "diagnose":
+        run = result["run"]
+        print(f"运行 {run['id']} · {run.get('status')} · {run.get('progress', '')}")
+        for line in render_report(result["report"]):
+            print(line)
+    elif args.command == "scan":
+        run = result["run"]
+        print(f"运行 {run['id']} · {run.get('status')} · {run.get('progress', '')}")
+        if run.get("error"):
+            print(f"错误：{run['error']}")
+        data = result["issues"]
+        print(
+            f"共 {len(data.get('chapters', []))} 章有诊断记录，"
+            f"需修复问题 {data.get('blocking_issues', 0)} 个，已标记 {data.get('flagged_count', 0)} 章。"
+        )
+        for entry in data.get("chapters", []):
+            for line in render_report(entry):
+                print(line)
+    elif args.command == "issues":
+        for entry in result.get("chapters", []):
+            for line in render_report(entry):
+                print(line)
+        if not result.get("chapters"):
+            print("暂无诊断记录。")
+    elif args.command == "fix":
+        run = result["run"]
+        print(f"运行 {run['id']} · {run.get('status')} · {run.get('progress', '')}")
+        if run.get("error"):
+            print(f"错误：{run['error']}")
+        if result.get("repair"):
+            for line in render_repair(result["repair"]):
+                print(line)
+    elif args.command == "repair":
+        run = result["run"]
+        print(f"运行 {run['id']} · {run.get('status')} · {run.get('progress', '')}")
+        if run.get("error"):
+            print(f"错误：{run['error']}")
+        for record in result.get("repairs", []):
+            for line in render_repair(record):
+                print(line)
+    elif args.command == "repairs":
+        if not result:
+            print("暂无修复记录。")
+        for record in result:
+            for line in render_repair(record):
+                print(line)
+    elif args.command == "rollback":
+        print(f"已回滚修复 {result['id']}，章节版本恢复为 {result.get('after_rev')}。")
+    elif args.command in ("flag", "unflag"):
+        print(
+            f"第{result['chapter_idx']}章：{'已标记' if result['flagged'] else '未标记'}"
+        )
     elif args.command == "read" and args.field != "changes":
         sys.stdout.write(result[args.field])
     else:
@@ -326,6 +578,27 @@ def main(argv: list[str] | None = None) -> int:
             "interrupted",
         ):
             return 1
+        if (
+            args.command in ("diagnose", "scan", "fix", "repair")
+            and "run" not in result
+            and result.get("status") in ("failed", "stopped", "interrupted")
+        ):
+            return 1
+        if args.command in ("diagnose", "scan"):
+            run = (result or {}).get("run") if isinstance(result, dict) else None
+            if run and run.get("status") in ("failed", "stopped", "interrupted"):
+                return 1
+        if args.command in ("fix", "repair"):
+            run = result.get("run") or {}
+            if run.get("status") in ("failed", "stopped", "interrupted"):
+                return 1
+            if args.command == "fix":
+                record = result.get("repair") or {}
+                if record.get("status") == "failed":
+                    return 1
+            else:
+                if any(item.get("status") == "failed" for item in result.get("repairs", [])):
+                    return 1
         return 0
     except KeyboardInterrupt:
         return 130

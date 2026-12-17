@@ -214,6 +214,8 @@ def _request(settings, messages, cancelled):
         payload["max_tokens"] = settings["max_tokens"]
     if settings.get("reasoning_effort"):
         payload["reasoning_effort"] = settings["reasoning_effort"]
+    if settings.get("temperature") is not None:
+        payload["temperature"] = settings["temperature"]
     try:
         with httpx.Client(
             timeout=httpx.Timeout(120, connect=10),
@@ -238,7 +240,7 @@ def _request(settings, messages, cancelled):
                             "stream": False,
                             **{
                                 k: payload[k]
-                                for k in ("max_tokens", "reasoning_effort")
+                                for k in ("max_tokens", "reasoning_effort", "temperature")
                                 if k in payload
                             },
                         }
