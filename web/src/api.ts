@@ -35,7 +35,90 @@ export interface Chapter {
 export type Fields = Pick<Chapter, 'title' | 'plan' | 'content' | 'summary' | 'changes'>
 export interface Context { text: string; tokens: number; dropped: string[]; facts: Change[] }
 export interface Review { errors: string[]; warnings: string[] }
-export const kinds = { volume: '卷纲建议', arc: '故事弧建议', plan: '生成章纲', draft: '生成正文', polish: '局部润色', batch: '批量续写', extract: '提取记忆', expansion: '短篇扩写' }
+export const kinds = { volume: '卷纲建议', arc: '故事弧建议', plan: '生成章纲', draft: '生成正文', polish: '局部润色', batch: '批量续写', extract: '提取记忆', expansion: '短篇扩写', diagnose: '诊断问题', repair: '一键修复' }
+export const severityText = { high: '高', medium: '中', low: '低' } as const
+export const fixText = { local: '局部改写', regenerate: '整章重生成' } as const
+export interface QualityIssue {
+  id: string
+  type: string
+  severity: 'high' | 'medium' | 'low'
+  chapter: number
+  paragraph: number
+  quote: string
+  message: string
+  other: number
+  evidence: string
+  fix: 'local' | 'regenerate'
+  suggestion: string
+  instruction: string
+  source: string
+  status: string
+}
+export interface QualityReport {
+  id: string
+  chapter_id: string
+  chapter_idx: number
+  rev: number
+  stale: boolean
+  summary: string
+  model: string
+  run_id: string
+  created: string
+  issues: QualityIssue[]
+}
+export interface QualityChapter {
+  chapter_id: string
+  idx: number
+  title: string
+  status: 'draft' | 'final' | 'stale'
+  rev: number
+  flagged: boolean
+  flag: { reason: string; source: string; severity: string; updated: string } | null
+  report: QualityReport | null
+  issues: QualityIssue[]
+  summary: string
+  stale: boolean
+  blocking: number
+}
+export interface BookIssues {
+  book_id: string
+  chapters: QualityChapter[]
+  total_issues: number
+  blocking_issues: number
+  flagged_count: number
+}
+export interface RepairStep {
+  attempt: number
+  action: string
+  issue_ids: string[]
+  replacements?: { paragraph: number; before: string; after: string }[]
+  after_rev?: number
+  after_chars?: number
+  error?: string
+}
+export interface RepairRecord {
+  id: string
+  chapter_id: string
+  chapter_idx: number
+  status: 'running' | 'fixed' | 'clean' | 'failed'
+  mode: 'auto' | 'local' | 'regenerate'
+  max_attempts: number
+  attempts: number
+  before_rev: number
+  after_rev: number
+  error: string
+  run_id: string
+  rolled_back: string | null
+  created: string
+  updated: string
+  issues_before_count: number
+  issues_after_count: number
+  blocking_after: number
+  issues_before?: QualityIssue[]
+  issues_after?: QualityIssue[]
+  steps?: RepairStep[]
+  original?: Partial<Chapter>
+}
 export const states = { running: '进行中', failed: '失败', stopped: '已停止', done: '已完成', interrupted: '已中断' }
 export const statuses = { draft: '草稿', final: '已定稿', stale: '待复核' }
 export interface Run {

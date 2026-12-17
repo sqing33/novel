@@ -56,7 +56,6 @@ import copy
 import json
 import os
 import re
-from datetime import UTC, datetime
 
 from .store import dump, home, now
 
@@ -172,10 +171,7 @@ def empty_delta():
 
 
 def _stamp():
-    try:
-        return now()
-    except Exception:  # pragma: no cover
-        return datetime.now(UTC).isoformat(timespec="milliseconds")
+    return now()
 
 
 def issue(kind, message, chapter, quote="", other=0, evidence="", paragraph=0):
@@ -287,9 +283,13 @@ def _detect_relative(text, limit=260):
             # 词边界：排除“校庆当天/演出当晚/开学第二天”这类复合名词；只认句首或标点/连接词后的相对指代
             if match.start() > 0:
                 previous = head[match.start() - 1]
-                if previous not in "，。；：！？\n\r\t \"'“”‘’（）()《》—…,.;:!?" and previous not in "可但而却":
-                    if not any(head[:match.start()].endswith(conn) for conn in ("于是", "等到", "直到", "后来", "到了", "然后", "接着", "随后")):
-                        continue
+                boundary = "，。；：！？\n\r\t \"'“”‘’（）()《》—…,.;:!?可但而却"
+                kept = any(
+                    head[:match.start()].endswith(conn)
+                    for conn in ("于是", "等到", "直到", "后来", "到了", "然后", "接着", "随后")
+                )
+                if previous not in boundary and not kept:
+                    continue
             # “明天/准备/等到……第二天”是本章内部的未来指代，不是相对上一章
             if any(word in before for word in ("明天", "后天", "等到", "准备", "期待", "直到", "打算", "开学", "学期", "军训")):
                 continue
@@ -874,11 +874,14 @@ def get_delta(c, ch):
     return delta_from_chapter(ch)
 
 
-def load(c, book_id, through=None):
-    """按章合并已定稿章节，返回固定结构账本。"""
+def load(c, book_id, through=None, statuses=("final",)):
+    """按章合并指定状态章节（默认只含已定稿），返回固定结构账本。"""
     state = empty(book_id)
+    allowed = tuple(statuses) or ("final",)
+    marks = ",".join("?" for _ in allowed)
     rows = c.execute(
-        "SELECT * FROM chapters WHERE book_id=? AND status='final' ORDER BY idx", (book_id,)
+        f"SELECT * FROM chapters WHERE book_id=? AND status IN ({marks}) ORDER BY idx",
+        (book_id, *allowed),
     ).fetchall()
     for row in rows:
         ch = dict(row)
@@ -984,9 +987,11 @@ def canonical_kind(kind, message=""):
         return "重复桥段"
     if any(key in kind for key in ("进度", "倒回", "回退", "状态倒退", "进度反转")):
         return "进度倒回"
-    if any(key in kind for key in ("伏笔", "线索", "知情链")):
-        if any(word in message + kind for word in ("第一次", "知情", "听见", "链", "来历", "重新", "遗忘", "登记", "重新猜", "明知")):
-            return "伏笔链断裂"
+    if any(key in kind for key in ("伏笔", "线索", "知情链")) and any(
+        word in message + kind
+        for word in ("第一次", "知情", "听见", "链", "来历", "重新", "遗忘", "登记", "重新猜", "明知")
+    ):
+        return "伏笔链断裂"
     if "时间" in kind and any(
         word in message + kind
         for word in ("第二天", "次日", "昨天", "当天", "当晚", "同一天", "倒回", "倒置", "顺序", "跨度", "演出前",

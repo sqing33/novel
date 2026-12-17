@@ -100,10 +100,10 @@ def extract_chapter(meter, ch):
         try:
             raw = meter("extract", prompt + note, material)
             if not isinstance(raw, dict):
-                raise ValueError("模型未返回 JSON 对象")
+                raise TypeError("模型未返回 JSON 对象")
             values = provider._result(dump(raw), "extract", ch)
             break
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             last_error = exc
             raw = values = None
             continue

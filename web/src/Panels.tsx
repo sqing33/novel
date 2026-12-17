@@ -1,13 +1,13 @@
-import { useState, type ReactNode } from 'react'
-import { CheckCheck, CircleDollarSign, ClipboardCheck, History, Images, ListRestart, NotebookTabs, Plus, RefreshCw, RotateCcw, ScanText, Sparkles, Square, Trash2, WandSparkles, X } from 'lucide-react'
-import { amount, api, chapterName, kinds, states, statuses, words, type Change, type Chapter, type Context, type Detail, type Fields, type Review, type Run } from './api'
+import { useEffect, useState, type ReactNode } from 'react'
+import { CheckCheck, CircleDollarSign, ClipboardCheck, Flag, FlagOff, History, Images, ListRestart, NotebookTabs, Plus, RefreshCw, RotateCcw, ScanText, Sparkles, Square, Stethoscope, Trash2, WandSparkles, Wrench, X } from 'lucide-react'
+import { amount, api, chapterName, fixText, kinds, severityText, states, statuses, words, type BookIssues, type Change, type Chapter, type Context, type Detail, type Fields, type QualityIssue, type RepairRecord, type Review, type Run } from './api'
 import { CopyText, Spinner, useTask } from './common'
 import { Gallery } from './Gallery'
 
 export const panels = {
-  review: ['审校定稿', ClipboardCheck], memory: ['章节记忆', NotebookTabs], context: ['上下文', ScanText],
-  polish: ['文风润色', WandSparkles], history: ['历史版本', History], gallery: ['插图库', Images],
-  runs: ['批量与任务', ListRestart], cost: ['用量成本', CircleDollarSign],
+  review: ['审校定稿', ClipboardCheck], quality: ['诊断修复', Stethoscope], memory: ['章节记忆', NotebookTabs],
+  context: ['上下文', ScanText], polish: ['文风润色', WandSparkles], history: ['历史版本', History],
+  gallery: ['插图库', Images], runs: ['批量与任务', ListRestart], cost: ['用量成本', CircleDollarSign],
 } as const
 export type Panel = keyof typeof panels
 export type Start = (kind: Run['kind'], count?: number, instruction?: string, retry?: Run) => void
@@ -30,6 +30,8 @@ export interface Props {
   preview?: Run
   adopt: () => void
   select: (c: Chapter) => void
+  startQuality: (endpoint: string, body: unknown) => void
+  refreshBook: () => void
 }
 function ReviewPane({ c, disabled, edit, open, commit, flush, start }: Props & { c: Chapter }) {
   const [result, set] = useState<{ output: Review; text: string }>()
@@ -188,13 +190,134 @@ function Runs({ c, start, stop, data, disabled, select }: Props) {
           {r.progress && <small>{r.progress}</small>}{r.error && <div className="danger">{r.error}</div>}
           {r.output && <RunText run={r}/>}
           {r.kind !== 'expansion' && <div className="row">
-            {r.status === 'running' ? <button className="small" onClick={stop}><Square/>停止</button> : r.status !== 'done' && <button className="small" disabled={disabled || (r.kind === 'plan' && chapter?.locked)} onClick={() => start(r.kind, undefined, undefined, r)}><RotateCcw/>重试</button>}
+            {r.status === 'running' ? <button className="small" onClick={stop}><Square/>停止</button> : r.status !== 'done' && r.kind !== 'diagnose' && r.kind !== 'repair' && <button className="small" disabled={disabled || (r.kind === 'plan' && chapter?.locked)} onClick={() => start(r.kind, undefined, undefined, r)}><RotateCcw/>重试</button>}
           </div>}
         </div>
       })}
     </section>
   </>
 }
+function IssueCard({ issue }: { issue: QualityIssue }) {
+  return <div className={'card stack issue ' + issue.severity}>
+    <div className="between"><strong>[{severityText[issue.severity]}] {issue.type} · {issue.paragraph ? '第' + issue.paragraph + '段' : '全章'}</strong>
+      <span className="tag">{fixText[issue.fix]}</span></div>
+    {issue.quote && <blockquote>{issue.quote}</blockquote>}
+    <p>{issue.message}</p>
+    {issue.evidence && <small>依据：第{issue.other}章「{issue.evidence}」</small>}
+    <small>建议修法：{issue.suggestion}</small>
+  </div>
+}
+
+const repairStates: Record<string, string> = { running: '进行中', fixed: '已修复', clean: '无需修复', failed: '未通过' }
+
+function QualityPane(props: Props & { c: Chapter }) {
+  const { c, data, disabled, startQuality, refreshBook, select } = props
+  const [issues, setIssues] = useState<BookIssues>()
+  const [repairs, setRepairs] = useState<RepairRecord[]>([])
+  const [instructions, setInstructions] = useState('')
+  const [mode, setMode] = useState<'auto' | 'local' | 'regenerate'>('auto')
+  const [attempts, setAttempts] = useState(4)
+  const task = useTask()
+  const latestRun = data.runs[0]
+  const loadIssues = () => api<BookIssues>('/books/' + data.book.id + '/issues').then(setIssues)
+  const loadRepairs = () => api<RepairRecord[]>('/chapters/' + c.id + '/repairs').then(setRepairs)
+  useEffect(() => {
+    if (!c) return
+    void loadIssues().catch(() => {})
+    void loadRepairs().catch(() => {})
+  }, [data.book.id, c?.id, c?.rev, latestRun?.id, latestRun?.status])
+  if (!c) return <p>请先选择章节。</p>
+  const entry = issues?.chapters.find(item => item.chapter_id === c.id)
+  const shown = issues ? [...issues.chapters].sort((a, b) => (a.chapter_id === c.id ? -1 : b.chapter_id === c.id ? 1 : a.idx - b.idx)) : []
+  const body = { mode, max_attempts: attempts, instructions }
+  function toggleFlag() {
+    void task.run(async () => {
+      await api('/chapters/' + c.id + '/flag', 'POST', { flagged: !entry?.flagged, reason: entry?.flagged ? '' : (entry?.flag?.reason || '手动标记待处理') })
+      await loadIssues()
+    })
+  }
+  function rollback(id: string) {
+    if (!confirm('确认回滚这次修复，恢复修复前原件？')) return
+    void task.run(async () => {
+      await api('/repairs/' + id + '/rollback', 'POST')
+      await Promise.all([loadRepairs(), loadIssues()])
+      refreshBook()
+    })
+  }
+  return <>
+    <section className="stack">
+      <div className="between"><h4>本章问题清单</h4>
+        <span className="tag">{entry?.stale ? '诊断已过期' : entry ? '版本 ' + entry.rev : '未诊断'}</span></div>
+      {entry?.summary && <p>{entry.summary}</p>}
+      {entry?.stale && <div className="warning">章节或前文已变化，建议重新诊断后再修复。</div>}
+      {entry && entry.issues.length === 0 && <div className="success">未检出问题。</div>}
+      {entry?.issues.map(issue => <IssueCard key={issue.id} issue={issue} />)}
+      {!entry && <p>尚未对本章运行诊断。诊断会调用已配置的文本模型，对照前文事实、跨章记忆、全书摘要与上一章全文分析问题。</p>}
+      <label>补充要求（可选）<textarea rows={2} disabled={disabled} value={instructions} onChange={e => setInstructions(e.target.value)} placeholder="例如 重点核对时间线与关系进展"/></label>
+      <div className="pair">
+        <label>修复方式<select disabled={disabled} value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+          <option value="auto">按诊断建议自动选择</option><option value="local">局部改写问题段落</option><option value="regenerate">整章按约束重生成</option>
+        </select></label>
+        <label>重试上限<input type="number" min="1" max="5" step="1" disabled={disabled} value={attempts || ''} onChange={e => setAttempts(Math.max(1, Math.min(5, Number(e.target.value) || 1)))}/></label>
+      </div>
+      <div className="pair">
+        <button disabled={disabled || task.working} onClick={() => startQuality('/chapters/' + c.id + '/diagnose', { instructions })}><Stethoscope/>诊断本章</button>
+        <button className="primary" disabled={disabled || task.working} onClick={() => startQuality('/chapters/' + c.id + '/repair', body)}><Wrench/>一键修复本章</button>
+      </div>
+      <button className="link small" disabled={disabled || task.working} onClick={toggleFlag}>{entry?.flagged ? <><FlagOff/>取消本章标记</> : <><Flag/>标记本章待处理</>}</button>
+    </section>
+
+    <section className="stack">
+      <div className="between"><h4>全书问题与标记（{issues?.flagged_count ?? 0} 章已标记）</h4>
+        <button className="icon" aria-label="刷新问题清单" disabled={task.working} onClick={() => void loadIssues()}><RefreshCw/></button></div>
+      {issues && <p>共 {issues.total_issues} 个问题，其中需修复 {issues.blocking_issues} 个；已标记 {issues.flagged_count} 章。</p>}
+      <div className="pair">
+        <button disabled={disabled || task.working} onClick={() => startQuality('/books/' + data.book.id + '/diagnose', { scope: 'flagged', instructions })}><Stethoscope/>诊断已标记章节</button>
+        <button disabled={disabled || task.working} onClick={() => startQuality('/books/' + data.book.id + '/repair', { scope: 'flagged', ...body })}><Wrench/>批量修复已标记</button>
+      </div>
+      {shown.map(item => <details className="card" key={item.chapter_id} open={item.chapter_id === c.id}>
+        <summary>第{item.idx}章 {item.title} · 需修复 {item.blocking} · {item.flagged ? '已标记' : '未标记'}</summary>
+        <div className="stack inset">
+          {item.stale && <small className="amber">诊断基于旧版本，建议重新诊断。</small>}
+          {item.summary && <p>{item.summary}</p>}
+          {item.issues.length === 0 && <p>未检出问题。</p>}
+          {item.issues.map(issue => <IssueCard key={issue.id} issue={issue} />)}
+          {item.chapter_id !== c.id && <button className="link small" onClick={() => { const target = data.chapters.find(ch => ch.id === item.chapter_id); if (target) select(target) }}>选择此章</button>}
+        </div>
+      </details>)}
+      {!shown.length && <p>暂无诊断记录。先诊断本章或已标记章节。</p>}
+    </section>
+
+    <section className="stack">
+      <div className="between"><h4>本章修改记录</h4>
+        <span className="tag">{repairs.length} 条</span></div>
+      {repairs.length === 0 && <p>尚无修复记录。修复后会自动复审并保留原件与修改记录。</p>}
+      {repairs.map(r => <div className="card stack" key={r.id}>
+        <div className="between"><strong>修复 {r.id.slice(0, 8)} · 版本 {r.before_rev} → {r.after_rev}</strong>
+          <span className="tag">{repairStates[r.status] || r.status}</span></div>
+        <small>{r.created} · {r.mode} · 第 {r.attempts}/{r.max_attempts} 次 · 复审剩余需修复 {r.blocking_after} 个{typeof r.issues_after_count === 'number' ? '（问题/建议 ' + r.issues_after_count + ' 条）' : ''}</small>
+        {r.error && <div className="danger">{r.error}</div>}
+        {r.rolled_back ? <small className="amber">已于 {r.rolled_back} 回滚到修复前。</small> :
+          <button className="small" disabled={disabled || task.working} onClick={() => rollback(r.id)}><RotateCcw/>回滚到修复前</button>}
+        {!!r.steps?.length && <details><summary>修改记录（{r.steps.length} 步）</summary>
+          <div className="stack inset">{r.steps.map(step => <div className="stack" key={step.attempt}>
+            <small>第 {step.attempt} 次 · {step.action}{step.after_rev ? ' · 版本 ' + step.after_rev : ''}{step.after_chars ? ' · ' + step.after_chars + ' 字' : ''}</small>
+            {step.error && <div className="danger">{step.error}</div>}
+            {step.replacements?.map((item, i) => <div key={i} className="stack">
+              <small>第 {item.paragraph} 段局部改写</small>
+              <blockquote>{item.before}</blockquote>
+              <blockquote className="success">{item.after}</blockquote>
+            </div>)}
+          </div>)}</div>
+        </details>}
+        {!!r.issues_after?.length && <details><summary>复审结果（{r.issues_after.length} 条）</summary>
+          <div className="stack inset">{r.issues_after.map((issue, i) => <IssueCard key={issue.id || i} issue={issue} />)}</div>
+        </details>}
+      </div>)}
+    </section>
+  </>
+}
+
 export function Panels(props: Props) {
   const { panel, open, c, data, settings } = props
   const [title, Icon] = panels[panel]
@@ -206,7 +329,7 @@ export function Panels(props: Props) {
         <div className="pair"><div className="card">输入 tokens<h3>{data.usage.input.toLocaleString()}</h3></div><div className="card">输出 tokens<h3>{data.usage.output.toLocaleString()}</h3></div></div>
         <button onClick={settings}>查看模型与计价</button>
         <section className="stack"><h4>任务明细</h4>{data.runs.map(r => <div key={r.id} className="between"><span>{kinds[r.kind]} · {states[r.status]}</span><strong>{amount(r.cost)}</strong></div>)}</section>
-      </> : !c ? <p>{data.book.expansion ? '确认扩写规划后即可选择章节。' : '请先新建或选择章节。'}</p> : panel === 'review' ? <ReviewPane {...props} c={c}/> : panel === 'memory' ? <MemoryPane {...props} c={c}/> : panel === 'polish' ? <Polish {...props} c={c}/> : <Lookup {...props} c={c}/>}
+      </> : !c ? <p>{data.book.expansion ? '确认扩写规划后即可选择章节。' : '请先新建或选择章节。'}</p> : panel === 'quality' ? <QualityPane {...props} c={c}/> : panel === 'review' ? <ReviewPane {...props} c={c}/> : panel === 'memory' ? <MemoryPane {...props} c={c}/> : panel === 'polish' ? <Polish {...props} c={c}/> : <Lookup {...props} c={c}/>}
     </div>
   </aside>
 }

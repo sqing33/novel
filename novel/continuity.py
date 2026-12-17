@@ -479,7 +479,7 @@ def review(
             try:
                 result = ask("review", _INSTRUCTION + note, material)
                 if not isinstance(result, dict):
-                    raise ValueError("审校结果不是 JSON 对象")
+                    raise TypeError("审校结果不是 JSON 对象")
                 # Preserve a supported conflict before asking for any more segments or lookups.
                 if result.get("issues"):
                     found, _ = _checked({"issues": result["issues"]}, idx, text, bodies)
@@ -505,7 +505,7 @@ def review(
                 found, recorded = _checked(result, idx, text, bodies)
                 parsed = (found, recorded)
                 break
-            except ValueError as exc:
+            except (TypeError, ValueError) as exc:
                 last_error = exc
                 continue
         if parsed is None:

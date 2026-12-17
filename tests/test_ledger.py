@@ -177,7 +177,7 @@ def test_persistence_tables_and_files(tmp_path, monkeypatch):
     store.init()
     with store.db() as c:
         book = store.insert(c, "books", {"title": "测试书"})
-        ch = store.insert(
+        store.insert(
             c,
             "chapters",
             {
@@ -224,8 +224,7 @@ def test_repair_expands_within_chapter_and_patches_quote():
     }
     state = make_state()
     plan = {"volumes": [{"outline": "", "arcs": [{"outline": "", "chapters": [{"title": "1", "plan": "x", "words": 300}, {"title": "2", "plan": "x", "words": 300}]}]}]}
-    prefix = [{"idx": 1, "content": "完全不同的第一章内容，没有重复的句子。"}, {**ch}]
-    expanded = repair.revise(
+    repair.revise(
         meter,
         plan,
         {**ch, "content": "短的正文。" + "窗外很安静。" * 1},

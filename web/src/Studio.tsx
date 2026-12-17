@@ -31,7 +31,7 @@ function Progress({ run, desk }: { run: Run; desk: Desk }) {
     <div className="between"><strong className="row">{live ? <Spinner/> : run.status === 'done' ? <CircleCheck/> : null}{kinds[run.kind]} · {states[run.status]}</strong>
       <div className="row">{run.output && <CopyText text={run.output}/>}
         {live ? <button className="small" disabled={desk.task.working} onClick={desk.stop}><Square/>停止</button> : <>
-          {run.status !== 'done' && <button className="small" disabled={desk.disabled} onClick={() => desk.start(run.kind, undefined, undefined, run)}><RotateCcw/>重试</button>}
+          {run.status !== 'done' && run.kind !== 'diagnose' && run.kind !== 'repair' && <button className="small" disabled={desk.disabled} onClick={() => desk.start(run.kind, undefined, undefined, run)}><RotateCcw/>重试</button>}
           <button className="icon" aria-label="关闭任务提示" onClick={() => desk.track(undefined)}><X/></button></>}
       </div>
     </div>
@@ -147,7 +147,7 @@ function Workspace({ initial, back, settings }: Omit<StudioProps, 'id'> & { init
       </article>
       {panel && <Panels feedback={<>{task.status}{state.error && <div className="danger">{state.error}</div>}{d.progress && <Progress run={d.progress} desk={d}/>}</>} data={data} c={c} panel={panel} open={tool} settings={settings} disabled={d.disabled} select={d.select}
         edit={patch => d.draft.edit(patch)} start={d.start} stop={d.stop} flush={d.draft.flush} commit={d.commit} refreshImages={d.refreshImages}
-        selection={d.selection} preview={d.result} adopt={d.adopt}/>}
+        selection={d.selection} preview={d.result} adopt={d.adopt} startQuality={d.startQuality} refreshBook={() => { void d.refresh() }}/>}
       <nav className="rail" aria-label="写作工具">{tools}</nav>
     </main>
     {data.book.expansion && (d.expanding || d.active?.kind === 'expansion') && <ExpansionPanel desk={d}/>}

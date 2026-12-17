@@ -292,3 +292,8 @@ button.save { color: var(--green); font-size: 12px }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important }
 }
+
+.issue { border-left: 3px solid var(--line); padding-left: 10px }
+.issue.high { border-left-color: #b42318 }
+.issue.medium { border-left-color: #b54708 }
+.issue.low { border-left-color: #788781 }
