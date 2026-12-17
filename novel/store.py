@@ -72,6 +72,8 @@ def init():
             input INTEGER, output_tokens INTEGER, cost REAL, created TEXT);
         CREATE INDEX IF NOT EXISTS calls_run ON expansion_calls(run_id);
         CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,book_id TEXT REFERENCES books,name TEXT,kind TEXT,chapter_id TEXT,paragraph INTEGER,prompt TEXT,url TEXT,selected INTEGER,cost REAL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS story_deltas(chapter_id TEXT PRIMARY KEY REFERENCES chapters,book_id TEXT,idx INTEGER,rev INTEGER,delta TEXT DEFAULT '{}',updated TEXT);
+        CREATE TABLE IF NOT EXISTS story_ledgers(book_id TEXT,idx INTEGER,data TEXT,updated TEXT,PRIMARY KEY(book_id,idx));
         """)
 
 

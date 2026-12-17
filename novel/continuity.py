@@ -8,6 +8,8 @@ from heapq import nsmallest
 from itertools import pairwise
 from zlib import crc32
 
+from . import ledger as state_ledger
+
 # 模拟模型：ask("review", instruction, material)，material["chapter"] 含 idx、content。
 # 无问题可直接返回 {"issues": [], "ledger": {"events": []}}，普通章节仅调用一次。
 # 可选 lookup 为待回查的历史章号列表，非空有效时同阶段再问一次，附 originals，
@@ -28,11 +30,12 @@ def _outline(plan):
                 yield volume, arc, chapter
 
 
-def _issue(kind, message, chapter, quote="", other=0, evidence=""):
+def _issue(kind, message, chapter, quote="", other=0, evidence="", paragraph=0):
     return {
         "kind": kind,
         "message": message,
         "chapter": chapter,
+        "paragraph": paragraph,
         "quote": quote,
         "other": other,
         "evidence": evidence,
@@ -48,6 +51,13 @@ def _events(ch):
 
 _CLOSED = ("回收", "已回收", "揭晓", "解决", "已解决")
 _OPENED = ("埋下", "埋设", "未回收", "待回收", "铺垫")
+# 模型偶尔把“未发现冲突/属正常过渡”的说明当成 issue 返回，必须过滤掉，不能触发修订。
+_NON_ISSUE = re.compile(
+    r"未发现|没有发现|未见|不构成(?:硬)?冲突|不构成矛盾|不构成问题|并非冲突|不是冲突|"
+    r"并无(?:明显)?(?:冲突|矛盾)|没有(?:明显)?(?:冲突|矛盾|问题)|没有硬冲突|"
+    r"正常过渡|尚属正常|属正常|不列为问题|不属于问题|无需修改|不必修改|无误|一致，?不|"
+    r"尚不构成硬冲突|需确认|待确认|待核实|无法认定|不成立|核对后不"
+)
 
 
 def _open_threads(chapters):
@@ -86,8 +96,103 @@ def _similar(a, b):
     return 2 * overlap >= 0.82 * (len(a) + len(b) - 6)
 
 
+_SENTENCE = re.compile(r"[^。！？!?\n]+[。！？!?]?")
+
+
+@lru_cache(maxsize=4096)
+def _sentences(text):
+    return tuple(s.strip() for s in _SENTENCE.findall(text) if s.strip())
+
+
+def _norm(text):
+    return re.sub(r"[\W_]+", "", text).casefold()
+
+
+def _duplicate_bridges(by_idx, targets, suppressed):
+    """检出重复桥段：跨章整句/旧段照抄、近义重复，以及同章内同一动作句重复。"""
+    issues = []
+    sentence_index = {}
+    paragraphs = {}
+    for idx in sorted(by_idx):
+        text = by_idx[idx]["content"]
+        paragraphs[idx] = [p.strip() for p in re.split(r"\n+", text) if p.strip()]
+        if idx in targets:
+            found_for_other = set()
+            intra = {}
+            for sentence in _sentences(text):
+                norm = _norm(sentence)
+                if len(norm) < 16:
+                    continue
+                first = intra.get(norm)
+                if first is not None:
+                    first_sentence, first_pos = first
+                    second_pos = text.find(sentence, first_pos + len(first_sentence))
+                    if second_pos < 0:
+                        second_pos = first_pos
+                    issues.append(
+                        _issue(
+                            "重复桥段",
+                            f"同一章内动作/描写句重复出现：{sentence[:50]}",
+                            idx,
+                            sentence,
+                            idx,
+                            first_sentence,
+                            state_ledger.paragraph_at(text, second_pos),
+                        )
+                    )
+                    continue
+                first_pos = text.find(sentence)
+                intra[norm] = (sentence, max(0, first_pos))
+                prev = sentence_index.get(norm)
+                if prev and prev[0] != idx and prev[0] not in found_for_other:
+                    other, original = prev
+                    if (idx, other) not in suppressed:
+                        issues.append(
+                            _issue(
+                                "重复桥段",
+                                f"与第 {other} 章整句重复（旧场景/动作被拼回本章）：{sentence[:50]}",
+                                idx,
+                                sentence,
+                                other,
+                                original,
+                                state_ledger.paragraph_of(text, sentence),
+                            )
+                        )
+                        found_for_other.add(other)
+            # 相邻两章旧段近义重复（整段几乎照抄，仅改个别字）。
+            previous = idx - 1
+            if previous in paragraphs:
+                for paragraph in paragraphs[idx]:
+                    clean = _norm(paragraph)
+                    if len(clean) < 24:
+                        continue
+                    for old in paragraphs[previous]:
+                        if _similar(clean, _norm(old)):
+                            if any(s == paragraph for s in (x["quote"] for x in issues if x["kind"] == "重复桥段" and x["chapter"] == idx)):
+                                continue
+                            issues.append(
+                                _issue(
+                                    "重复桥段",
+                                    f"与上一章（第{previous}章）场景段落高度相似，疑似回填旧场景",
+                                    idx,
+                                    paragraph[:80],
+                                    previous,
+                                    old[:80],
+                                    state_ledger.paragraph_of(text, paragraph[:80]),
+                                )
+                            )
+                            break
+            if len([x for x in issues if x["kind"] == "重复桥段" and x["chapter"] == idx]) > 4:
+                break
+        for sentence in _sentences(text):
+            norm = _norm(sentence)
+            if len(norm) >= 16:
+                sentence_index.setdefault(norm, (idx, sentence))
+    return issues
+
+
 def local(plan: dict, chapters: list[dict], final: bool) -> list[dict]:
-    """中途查章号和末章，完稿时复查全部章节、缺失尾章及明示待回收伏笔。"""
+    """中途查章号、重复桥段与末章，完稿时复查全部章节、缺失尾章及明示待回收伏笔。"""
     outlines = list(_outline(plan))
     issues = []
     by_idx = {}
@@ -106,6 +211,8 @@ def local(plan: dict, chapters: list[dict], final: bool) -> list[dict]:
 
     seen = {}
     index = defaultdict(list)
+    similar_pairs = set()
+    targets = set(by_idx) if final else ({chapters[-1]["idx"]} if chapters else set())
     # 中途只索引末章用到的哈希，不为每个前缀重建全书倒排表。
     needed = _signature(chapters[-1]["content"])[2] if chapters and not final else None
     for idx, ch in by_idx.items():
@@ -120,6 +227,7 @@ def local(plan: dict, chapters: list[dict], final: bool) -> list[dict]:
                         f"正文仅 {size} 字，计划 {target} 字",
                         idx,
                         text.strip()[:60],
+                        paragraph=1,
                     )
                 )
             other = seen.get(clean)
@@ -134,6 +242,7 @@ def local(plan: dict, chapters: list[dict], final: bool) -> list[dict]:
                         other, kind = i, "正文高度相似"
                         break
             if other:
+                similar_pairs.add((idx, other))
                 issues.append(
                     _issue(
                         kind,
@@ -142,6 +251,7 @@ def local(plan: dict, chapters: list[dict], final: bool) -> list[dict]:
                         text.strip()[:80],
                         other,
                         by_idx[other]["content"].strip()[:80],
+                        paragraph=1,
                     )
                 )
         if clean:
@@ -149,10 +259,19 @@ def local(plan: dict, chapters: list[dict], final: bool) -> list[dict]:
         for gram in samples if needed is None else samples & needed:
             if len(index[gram]) < 8:
                 index[gram].append(idx)
+    issues.extend(_duplicate_bridges(by_idx, targets, similar_pairs))
     if final:
         for name, (idx, event) in _open_threads(chapters).items():
+            quote = event["quote"]
+            body = by_idx.get(idx, {}).get("content", "")
             issues.append(
-                _issue("伏笔未回收", f"结局仍未回收伏笔「{name}」", idx, event["quote"])
+                _issue(
+                    "伏笔未回收",
+                    f"结局仍未回收伏笔「{name}」",
+                    idx,
+                    quote,
+                    paragraph=state_ledger.paragraph_of(body, quote),
+                )
             )
     return issues
 
@@ -165,6 +284,19 @@ _INSTRUCTION = (
 只审 chapter 的现稿。对照原作 source、plan 的原作事实与本章任务、history 中历章状态、
 上一章结尾，跨卷核查时间线与倒叙、人物位置和生死、信息差与知情途径、事件因果和前置条件、
 伏笔的埋设与回收、重复情节和必要事件遗漏。末章还要核对原作结局、未闭合的关键因果与伏笔。
+【故事状态账本 story_state 是截至上一章定稿的硬事实，优先级高于摘要与检索台账】。
+必须按下列四类规则定位冲突，命中时 issue.kind 严格使用这四类名称之一：
+- 进度倒回：账本 characters/relationships/events 已确认的关系、已完成的表白/演出/重大事件被写成
+  尚未发生、准备去做、仍不确定；账本已登记某人看过/听过/知道的事物被写成「第一次」。
+- 重复桥段：本章重演 forbidden 中已完成进度/已用桥段，或把前章场景、动作、对白整段拼回本章，
+  或同一章内同一道具动作/关键动作句写了两遍。quote 取重复处原句，other 取更早章号，evidence 取更早原句。
+- 时间指代错乱：「昨天/第二天/次日/当天/当晚/N天后」等相对时间词与账本 timeline.story_day、
+  上一章结尾时间或本章提取时间线矛盾（例如上一章已是表白后的第二天，本章又写成「演出前」或
+  「明天才演出」）。quote 取含时间指代的原句，other 取上一章/锚点章，evidence 取锚点原句。
+- 伏笔链断裂：账本 threads 已登记某条线索的细节、知情者或「谁在什么时候听见/看见什么」，
+  本章改成不知道的人凭空知道、已知情的人重新当作第一次听说、或每章重新猜线索设定/来历；
+  以及新出现/推进的线索未按账本沿用名称。quote 取本章原句，other 取登记章，evidence 取该章原句。
+其余硬冲突沿用原有分类（时间线、信息差、人物位置、因果倒置等）。
 原作事实优先，原作未知的关系、动机、身份等保留未知，不得把推断写成既定事实；
 允许合理补白、视角差异和有依据的状态转变。规划不是已发生事实。摘要、台账只作检索线索。
 只报有直接证据且必须修改的严重问题，不报文风偏好或猜测。只有两处明示事实正面冲突才报
@@ -174,8 +306,8 @@ _INSTRUCTION = (
 也不要写“需确认”“尚不构成硬冲突”“可能”这类没有直接矛盾的推测；拿不准就不报。
 chapter 为当前章号，quote 为
 本章逐字连续原句；other 为证据章号（0 原作，本章内矛盾用当前章号），evidence 为对应正文
-逐字连续原句，禁止引用章纲、摘要或编造。引文各不超过 120 字。材料可能节选，不能凭节选
-断言遗漏。需要旧章原句时用 lookup 请求最多两个历史章号，收到 originals 后重新给出完整结果。
+逐字连续原句，禁止引用章纲、摘要或编造。引文各不超过 120 字。段落号由程序按 quote 定位，无需输出。
+材料可能节选，不能凭节选断言遗漏。需要旧章原句时用 lookup 请求最多两个历史章号，收到 originals 后重新给出完整结果。
 ledger.events 仅记录本章原句可证的关键事件、时间线、因果、人物、信息差、伏笔，沿用历史名称，
 field 为属性，value 为变化后的值，伏笔用「状态」，value 只写「埋下」或「回收」两个词，
 不附加说明，quote 必须逐字可查。
@@ -263,9 +395,17 @@ def _checked(result, idx, text, bodies):
             or row["evidence"] not in bodies[other]
         ):
             raise ValueError("审校问题的章号或引文与正文不符")
+        if _NON_ISSUE.search(row["message"]):
+            continue
         issues.append(
             _issue(
-                row["kind"], row["message"], idx, row["quote"], other, row["evidence"]
+                state_ledger.canonical_kind(row["kind"], row["message"]),
+                row["message"],
+                idx,
+                row["quote"],
+                other,
+                row["evidence"],
+                state_ledger.paragraph_of(bodies.get(idx, text), row["quote"]),
             )
         )
     events = []
@@ -279,7 +419,7 @@ def _checked(result, idx, text, bodies):
 
 
 def review(
-    source: str, plan: dict, chapters: list[dict], ask
+    source: str, plan: dict, chapters: list[dict], ask, state: dict | None = None
 ) -> tuple[list[dict], dict]:
     """审校最新正文。只从此前定稿构建记忆，修订重审不继承本章旧台账。"""
     current, past = chapters[-1], chapters[:-1]
@@ -312,6 +452,8 @@ def review(
                 "arc": arc.get("outline", "")[:360],
             },
             "history": history,
+            "story_state": state_ledger.render(state, focus=focus, limit=4800) if state else "",
+            "story_state_rules": "story_state 为截至上一章的硬事实账本；按四类硬冲突规则（进度倒回/重复桥段/时间指代错乱/伏笔链断裂）核查。",
             "previous_end": past[-1]["content"][-500:] if past else "",
             "earlier_in_chapter": _select(events, focus, 1000),
             "chapter": {
@@ -324,29 +466,51 @@ def review(
             },
             "final": idx == len(outline),
         }
-        result = ask("review", _INSTRUCTION, material)
-        # Preserve a supported conflict before asking for any more segments or lookups.
-        if result.get("issues"):
-            found, _ = _checked({"issues": result["issues"]}, idx, text, bodies)
-            return found, {"events": events}
-        originals = []
-        for i in _rows(result, "lookup", []):
-            if type(i) is int and 0 < i < idx and i in bodies:
-                anchor = next(
-                    (r["quote"] for r in history if r["idx"] == i and "quote" in r), ""
-                )
-                originals.append(
-                    {"idx": i, "content": _excerpt(bodies[i], 3000, anchor)}
-                )
-                if len(originals) == 2:
-                    break
-        if originals:
-            result = ask(
-                "review",
-                _INSTRUCTION + "本轮为回查终审，不再请求 lookup。",
-                {**material, "originals": originals},
+        last_error = None
+        parsed = None
+        for attempt in range(3):
+            note = (
+                ""
+                if attempt == 0
+                else "上一轮输出未通过程序校验：chapter 必须是当前章号，quote 必须逐字连续出现在本章正文，"
+                "other 必须是 0（原作）或已存在章号，evidence 必须逐字出现在 other 对应正文，"
+                "ledger 字段必须齐全，lookup 只能列出已存在历史章号。请严格按原格式重新输出完整 JSON。"
             )
-        found, recorded = _checked(result, idx, text, bodies)
+            try:
+                result = ask("review", _INSTRUCTION + note, material)
+                if not isinstance(result, dict):
+                    raise ValueError("审校结果不是 JSON 对象")
+                # Preserve a supported conflict before asking for any more segments or lookups.
+                if result.get("issues"):
+                    found, _ = _checked({"issues": result["issues"]}, idx, text, bodies)
+                    if found:
+                        return found, {"events": events}
+                originals = []
+                for i in _rows(result, "lookup", []):
+                    if type(i) is int and 0 < i < idx and i in bodies:
+                        anchor = next(
+                            (r["quote"] for r in history if r["idx"] == i and "quote" in r), ""
+                        )
+                        originals.append(
+                            {"idx": i, "content": _excerpt(bodies[i], 3000, anchor)}
+                        )
+                        if len(originals) == 2:
+                            break
+                if originals:
+                    result = ask(
+                        "review",
+                        _INSTRUCTION + "本轮为回查终审，不再请求 lookup。",
+                        {**material, "originals": originals},
+                    )
+                found, recorded = _checked(result, idx, text, bodies)
+                parsed = (found, recorded)
+                break
+            except ValueError as exc:
+                last_error = exc
+                continue
+        if parsed is None:
+            raise last_error if last_error is not None else ValueError("审校结果无效")
+        found, recorded = parsed
         issues.extend(row for row in found if row not in issues)
         events.extend(row for row in recorded if row not in events)
         if issues or start + len(text) >= len(body):

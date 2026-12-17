@@ -2,9 +2,12 @@
 
 import json
 
-from . import continuity, jobs, provider, store
+from . import continuity, jobs, ledger, provider, repair, store
 from . import manuscript as ms
 from .store import db, dump, now, one
+
+# 每章最多自动修订轮数（每轮重新审校）；超过后保留冲突证据并停下等待人工处理。
+MAX_REPAIR = 3
 
 
 def length(ch):
@@ -15,14 +18,14 @@ def load_book(bid, cursor):
     with db(False) as c:
         chapters = store.chapters(c, bid)
         # A new revision (including a downstream stale revision) invalidates its ledger.
-        for idx, ledger in c.execute(
+        for idx, ledger_data in c.execute(
             """SELECT ch.idx, r.ledger FROM expansion_reviews r JOIN chapters ch
             ON ch.id=r.chapter_id AND ch.rev=r.rev WHERE ch.book_id=?
             AND ch.status='final' AND r.issues='[]'
             AND r.stage=CASE WHEN ch.idx<=? THEN 'audit' ELSE 'review' END ORDER BY r.rowid""",
             (bid, cursor),
         ):
-            chapters[idx - 1]["ledger"] = json.loads(ledger)
+            chapters[idx - 1]["ledger"] = json.loads(ledger_data)
         return chapters
 
 
@@ -31,61 +34,112 @@ _DRAFT = (
     "只输出纯正文：不要标题、说明、摘要、事实清单或 JSON。\n"
     "字数要求非常严格：正文（去掉空白）控制在 {low} 到 {high} 字之间，目标 {words} 字。"
     "超过 {high} 字即不合格。请在约 {words} 字处结束本章。\n"
+    "【续写前必读】story_state 是截至上一章定稿的故事状态账本，与 previous_end、context 一起作为硬前情：\n"
+    "1. 只能从上一章结尾之后往下推进；禁止倒回关系/进度，禁止把已发生、已看过、已听过的事写成未发生或第一次；\n"
+    "2. 禁止重演 forbidden 中的已完成进度与已用桥段，禁止照抄前章场景、段落、动作或对白，同一章内同一道具动作不要写两遍；\n"
+    "3. 时间指代以 story_state 的时间线故事日为锚点：第二天/次日=+1，当天/当晚=+0，N天后=+N；\n"
+    "4. 未回收伏笔必须沿用 threads 中的名称、细节与知情者，不得每章重新猜设定。\n"
 )
 
 
 def prepare(meter, d, plan, ch, words, total, past):
     if ch["content"].strip() and ch["summary"].strip():
         return ch
-    stage = "extract" if ch["content"].strip() else "draft"
-    material = {"chapter": {k: ch[k] for k in ("idx", "title", "plan", "content")}}
-    if stage == "draft":
+    if not ch["content"].strip():
         with db(False) as c:
             context = ms.context(c, ch)
+            state = ledger.load(c, meter.bid, through=ch["idx"] - 1)
+        seen = ledger.render(state, focus=ch["plan"], limit=4200)
         prompt = _DRAFT.format(
             low=words * 96 // 100, high=words * 103 // 100, words=words
-        ) + (
+        ) + ledger.HARD_RULES + (
             "这是原作的长篇扩写，从头重构场景，不从原作结尾续写。延续视角和文风，遵守原作事实、留白和叙事边界。"
             "只写当前章，不把卷弧计划、创作新增或未来事件当作前情。只在终章完成结局，不添加后日谈。"
             "对照前章结尾、人物知情范围与伏笔，自然推进，避免重复。正文不加标题和标签。"
             "words 是去掉空白后含标点的正文目标，尽量达到且不多于目标的 103%。"
         )
-        material.update(
-            source=d["source"],
-            facts=plan["facts"],
-            ending=plan["ending"],
-            context=context["text"],
-            words=words,
-            total=total,
-            previous_end=past[-1]["content"][-800:] if past else "",
-            history=continuity._select(continuity._memory(past), ch["plan"], 2400),
-        )
+        material = {
+            "chapter": {k: ch[k] for k in ("idx", "title", "plan")},
+            "source": d["source"],
+            "facts": plan["facts"],
+            "ending": plan["ending"],
+            "context": context["text"],
+            "story_state": seen,
+            "words": words,
+            "total": total,
+            "previous_end": past[-1]["content"][-800:] if past else "",
+            "history": continuity._select(continuity._memory(past), ch["plan"], 2400),
+        }
         # 部分模型（如 deepseek-v4.1-flash）在创作长文时会忽略 JSON 包裹，直接输出正文。
         # 先按纯正文接收并保存，再用独立的提取阶段生成摘要和事实台账。
         content = meter("draft", prompt, material, plain=True).strip()
         with db() as c:
             jobs.active(c, meter.rid)
             ch = ms.save(c, ch, {"content": content}, generated=True)
-        stage = "extract"
-        material = {"chapter": {k: ch[k] for k in ("idx", "title", "plan", "content")}}
-    prompt = provider._TASKS[stage][1] + provider._FACTS
-    raw = meter(stage, prompt, material)
-    values = provider._result(dump(raw), stage, ch)
-    with db() as c:
-        jobs.active(c, meter.rid)
-        return ms.save(c, ch, values, generated=True)
+    return extract_chapter(meter, ch)
 
 
-def record(meter, ch, stage, issues, ledger):
+def extract_chapter(meter, ch):
+    """从当前正文提取摘要、兼容事实与结构化账本增量，并保存到 story_deltas。"""
+    with db(False) as c:
+        state = ledger.load(c, meter.bid, through=ch["idx"] - 1)
+    material = {
+        "chapter": {k: ch[k] for k in ("idx", "title", "plan", "content")},
+        "previous_state": ledger.render(state, focus=ch["plan"], limit=3600),
+    }
+    prompt = provider._TASKS["extract"][1] + provider._FACTS + ledger.EXTRACT_RULES
+    last_error = None
+    raw = values = None
+    for attempt in range(3):
+        note = (
+            ""
+            if attempt == 0
+            else "上一轮提取未通过程序校验：仅返回一个 JSON 对象，summary 与 changes 字段齐全，"
+            "changes 每条 quote 和 ledger 中所有 quote 必须逐字连续摘录 chapter.content，不能改写、拼接或省略。"
+        )
+        try:
+            raw = meter("extract", prompt + note, material)
+            if not isinstance(raw, dict):
+                raise ValueError("模型未返回 JSON 对象")
+            values = provider._result(dump(raw), "extract", ch)
+            break
+        except ValueError as exc:
+            last_error = exc
+            raw = values = None
+            continue
+    if values is None:
+        raise last_error if last_error is not None else ValueError("提取结果无效")
+    raw_ledger = raw.get("ledger") if isinstance(raw, dict) else None
     with db() as c:
         jobs.active(c, meter.rid)
-        ms.revision(one(c, "chapters", ch["id"]), ch["rev"])
+        saved = ms.save(c, ch, values, generated=True)
+        ledger.save_delta(c, saved, raw_ledger)
+        return saved
+
+
+def record(meter, ch, stage, issues, ledger_data, *, attempt=False):
+    """写入审校证据；无问题时定稿并落账本快照；有问题时抛 ValueError 停下。"""
+    ledger_data = ledger_data or {}
+    with db() as c:
+        jobs.active(c, meter.rid)
+        if attempt:
+            c.execute(
+                """INSERT INTO expansion_reviews(chapter_id,rev,stage,ledger,issues,created,run_id)
+                   VALUES(?,?,?,?,?,?,?)""",
+                (ch["id"], ch["rev"], "auto-repair", dump({}), dump(issues), now(), meter.rid),
+            )
+            return ch
+        current = one(c, "chapters", ch["id"])
+        ms.revision(current, ch["rev"])
         if not issues and stage == "review":
-            ch = ms.commit(c, ch)
+            ch = ms.commit(c, current)
+        if not issues and ledger_data.get("events"):
+            ledger.absorb_events(c, ch, ledger_data.get("events"))
+            ledger.persist(c, meter.bid, ch["idx"])
         c.execute(
             """INSERT INTO expansion_reviews(chapter_id,rev,stage,ledger,issues,created,run_id)
                VALUES(?,?,?,?,?,?,?)""",
-            (ch["id"], ch["rev"], stage, dump(ledger), dump(issues), now(), meter.rid),
+            (ch["id"], ch["rev"], stage, dump(ledger_data), dump(issues), now(), meter.rid),
         )
         c.execute(
             "UPDATE expansions SET issues=? WHERE book_id=?", (dump(issues), meter.bid)
@@ -101,19 +155,31 @@ def record(meter, ch, stage, issues, ledger):
         raise ValueError(
             f"第 {ch['idx']} 章未通过，请修订后继续。" + issues[0]["message"]
         )
-    return {**ch, "ledger": ledger}
+    return {**ch, "ledger": ledger_data}
 
 
-def inspect_chapter(meter, d, plan, prefix, stage):
+def evaluate(meter, d, plan, prefix, stage):
+    """本地规则 + 账本硬约束 + 模型审校，返回 (issues, ledger_data)。"""
     ch = prefix[-1]
-    issues = continuity.local(plan, prefix, False) if stage == "review" else []
     with db(False) as c:
+        state = ledger.load(c, meter.bid, through=ch["idx"] - 1)
+        delta = ledger.get_delta(c, one(c, "chapters", ch["id"]))
         errors = ms.check(c, ch)["errors"]
+    issues = continuity.local(plan, prefix, False) if stage == "review" else []
+    issues.extend(ledger.check_conflicts(state, delta, ch))
     issues.extend(
-        continuity._issue("正文或记忆", e, ch["idx"], ch["content"][:60])
+        continuity._issue("正文或记忆", e, ch["idx"], ch["content"][:60], paragraph=1)
         for e in errors
     )
-    ledger = {}
+    # 去重：同类型同引文只保留一条
+    deduped, seen = [], set()
+    for issue in issues:
+        key = (issue.get("kind"), issue.get("quote"), issue.get("other"))
+        if key not in seen:
+            seen.add(key)
+            deduped.append(issue)
+    issues = deduped
+    ledger_data = {}
     if not issues:
 
         def ask(kind, instruction, material):
@@ -121,11 +187,49 @@ def inspect_chapter(meter, d, plan, prefix, stage):
                 instruction += "这是独立的完结复审，请重新从正文核查，尤其检查跨卷衔接、原作结局与遗漏。"
             return meter(kind, instruction, {**material, "stage": stage})
 
-        issues, ledger = continuity.review(d["source"], plan, prefix, ask)
+        issues, ledger_data = continuity.review(
+            d["source"], plan, prefix, ask, state=state
+        )
     for issue in issues:
         if issue["other"]:
-            issue["other_rev"] = prefix[issue["other"] - 1]["rev"]
-    return record(meter, ch, stage, issues, ledger)
+            other = prefix[issue["other"] - 1] if issue["other"] <= len(prefix) else None
+            if other:
+                issue["other_rev"] = other["rev"]
+    return issues, ledger_data
+
+
+def inspect_chapter(meter, d, plan, prefix, stage):
+    issues, ledger_data = evaluate(meter, d, plan, prefix, stage)
+    return record(meter, prefix[-1], stage, issues, ledger_data)
+
+
+def run_chapter(meter, d, plan, book, i, words, total):
+    """生成/取出当前章并审校；冲突时按账本自动修订（最多 MAX_REPAIR 轮），失败才停下等人工。"""
+    ch = prepare(meter, d, plan, book[i], words, total, book[:i])
+    book[i] = ch
+    for attempt in range(MAX_REPAIR + 1):
+        prefix = book[: i + 1]
+        issues, ledger_data = evaluate(meter, d, plan, prefix, "review")
+        if not issues:
+            book[i] = record(meter, ch, "review", [], ledger_data)
+            return book[i]
+        if attempt >= MAX_REPAIR:
+            record(meter, ch, "review", issues, ledger_data)
+            raise AssertionError("unreachable")
+        record(meter, ch, "review", issues, ledger_data, attempt=True)
+        with db(False) as c:
+            state = ledger.load(c, meter.bid, through=ch["idx"] - 1)
+        prev_end = book[i - 1]["content"][-600:] if i else ""
+        new_text = repair.revise(meter, plan, ch, words, state, issues, prev_end, prefix, force_rewrite=attempt > 0)
+        if not new_text or new_text == ch["content"]:
+            record(meter, ch, "review", issues, ledger_data)
+            raise AssertionError("unreachable")
+        with db() as c:
+            jobs.active(c, meter.rid)
+            ch = ms.save(c, ch, {"content": new_text}, generated=True)
+        ch = extract_chapter(meter, ch)
+        book[i] = ch
+    raise AssertionError("unreachable")
 
 
 def final_checks(meter, d, plan, chapters):
@@ -139,6 +243,7 @@ def final_checks(meter, d, plan, chapters):
                 "总字数",
                 f"实际正文 {words} 字，须在 {target} 至 {ceiling} 字之间，请补写或精简。",
                 len(chapters),
+                paragraph=1,
             )
         )
     if issues:
@@ -160,11 +265,13 @@ def write_book(meter, d):
         or any(ch["idx"] != i for i, ch in enumerate(book, 1))
     ):
         raise ValueError("目录与已确认规划不一致，请核对书库")
+    failed = None
     if issues := json.loads(d["issues"]):
         with db(False) as c:
             failed = c.execute(
                 """SELECT ch.idx FROM expansion_reviews r JOIN chapters ch
-                ON ch.id=r.chapter_id WHERE ch.book_id=? AND r.issues!='[]' AND ch.rev=r.rev AND r.stage!='local'
+                ON ch.id=r.chapter_id WHERE ch.book_id=? AND r.issues!='[]' AND ch.rev=r.rev
+                AND r.stage NOT IN ('local','auto-repair')
                 ORDER BY r.rowid DESC LIMIT 1""",
                 (meter.bid,),
             ).fetchone()
@@ -173,12 +280,41 @@ def write_book(meter, d):
             and book[issue["other"] - 1]["rev"] != issue["other_rev"]
             for issue in issues
         )
-        if failed and not corrected:
+        if failed and not corrected and meter.request.action != "repair":
             raise ValueError(
                 f"请先修订第 {failed[0]} 章或对照章再复核，已保留冲突证据。"
             )
     start = next((i for i, ch in enumerate(book) if ch["status"] != "final"), total)
     count = meter.request.count
+    if meter.request.action == "repair":
+        target = failed[0] - 1 if failed else (start if start < total else None)
+        if target is None:
+            return "当前没有待自动修订的章节"
+        i = target
+        words = budgets[i]
+        ch = prepare(meter, d, plan, book[i], words, total, book[:i])
+        book[i] = ch
+        for attempt in range(MAX_REPAIR + 1):
+            prefix = book[: i + 1]
+            issues, ledger_data = evaluate(meter, d, plan, prefix, "review")
+            if not issues:
+                book[i] = record(meter, ch, "review", [], ledger_data)
+                return f"第 {i + 1} 章已由 AI 自动修订并通过审校"
+            if attempt >= MAX_REPAIR:
+                record(meter, ch, "review", issues, ledger_data)
+            record(meter, ch, "review", issues, ledger_data, attempt=True)
+            with db(False) as c:
+                state = ledger.load(c, meter.bid, through=ch["idx"] - 1)
+            prev_end = book[i - 1]["content"][-600:] if i else ""
+            new_text = repair.revise(meter, plan, ch, words, state, issues, prev_end, prefix, force_rewrite=attempt > 0)
+            if not new_text or new_text == ch["content"]:
+                record(meter, ch, "review", issues, ledger_data)
+            with db() as c:
+                jobs.active(c, meter.rid)
+                ch = ms.save(c, ch, {"content": new_text}, generated=True)
+            ch = extract_chapter(meter, ch)
+            book[i] = ch
+        raise AssertionError("unreachable")
     stop = min(total, start + count) if meter.request.action == "write" else total
     spent = sum(map(length, book[:start]))
     planned = sum(budgets[:start])
@@ -189,8 +325,7 @@ def write_book(meter, d):
         words = max(
             budgets[i] * 7 // 10, min(budgets[i] * 14 // 10, budgets[i] + correction)
         )
-        book[i] = prepare(meter, d, plan, book[i], words, total, book[:i])
-        book[i] = inspect_chapter(meter, d, plan, book[: i + 1], "review")
+        book[i] = run_chapter(meter, d, plan, book, i, words, total)
         spent += length(book[i])
         planned += budgets[i]
     if meter.request.action == "write":

@@ -46,7 +46,7 @@ def test_local_gaps_duplicates_and_short_chapter():
         ("篇幅过短", 3),
     ]
     assert all(
-        set(row) == {"kind", "message", "chapter", "quote", "other", "evidence"}
+        set(row) == {"kind", "message", "chapter", "paragraph", "quote", "other", "evidence"}
         for row in issues
     )
     assert [
@@ -102,6 +102,7 @@ def test_review_recalls_distant_evidence_and_rechecks_only_current_revision():
         "kind": "事实",
         "message": "字迹冲突",
         "chapter": 400,
+        "paragraph": 1,
         "quote": "蓝信从来没有字。",
         "other": 1,
         "evidence": old,
@@ -142,6 +143,7 @@ def test_review_verifies_both_sides_against_real_text(bad):
         "kind": "原作事实",
         "message": "不应断定来历",
         "chapter": 1,
+        "paragraph": 1,
         "quote": "众人都知道",
         "other": 0,
         "evidence": "无人知道来历。",
