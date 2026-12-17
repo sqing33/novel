@@ -267,6 +267,7 @@ def _rows(obj, key, default=None):
 _NON_ISSUE = (
     "不作为硬冲突报出",
     "不构成硬冲突",
+    "不构成冲突",
     "不构成直接矛盾",
     "不构成明确冲突",
     "无法证明硬冲突",
@@ -275,12 +276,23 @@ _NON_ISSUE = (
     "不作为冲突",
     "没有直接矛盾",
     "不构成矛盾",
+    "不构成同一事实冲突",
+    "不视为硬冲突",
+    "不视为冲突",
+    "故不视为",
     "无需修改",
 )
 
 
 def _self_negating(message):
-    return any(marker in message for marker in _NON_ISSUE) or message.rstrip().endswith("不报。")
+    text = message.strip()
+    return (
+        any(marker in text for marker in _NON_ISSUE)
+        or "本条不报" in text
+        or "仅作记录" in text
+        or "不报，" in text
+        or text.endswith("不报。")
+    )
 
 
 def _checked(result, idx, text, bodies):
