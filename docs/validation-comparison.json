@@ -1,9 +1,23 @@
 {
+  "schema": "novel.validation_comparison/2",
+  "metric": "同口径：需要带外干预/人工修理才能定稿的章数（write 流程之外仍需人工改写或外部重试脚本）",
+  "result": {
+    "old": "6/10",
+    "new": "3/10"
+  },
   "old": {
+    "real_chapters": 10,
     "final_chapters": 10,
     "words": 14837,
-    "needs_manual_chapters": 6,
-    "needs_manual_idx": [
+    "target_words": 15000,
+    "accept_range": [
+      15000,
+      15750
+    ],
+    "completion_acceptance": false,
+    "completion_note": "14837 < 15000 字数下限；expansions.complete=0, audit_cursor=0",
+    "needs_out_of_band_chapters": 6,
+    "needs_out_of_band_idx": [
       1,
       2,
       3,
@@ -11,307 +25,512 @@
       9,
       10
     ],
+    "basis": "旧驱动脚本在 write 之外施加了人工改写引文/整章重写/追加换行 bump 的章节",
     "manual_fix_actions": 23,
-    "manual_issue_kinds": {
+    "technical_retries": 3,
+    "driver_manual_issue_kinds": {
       "时间线": 12,
       "信息差": 6,
       "因果": 5
     },
-    "technical_retries": 3,
-    "rounds": 34
-  },
-  "new": {
-    "final_chapters": 10,
-    "total_chapters": 10,
-    "words": 15834,
-    "needs_manual_chapters": 0,
-    "needs_manual_idx": [],
-    "auto_repair_rounds": 26,
-    "auto_repaired_chapters": [
-      2,
-      5,
-      6,
-      8,
-      10
-    ],
-    "auto_issue_kinds": {
-      "进度倒回": 16,
-      "重复桥段": 13,
-      "时间指代错乱": 23,
-      "伏笔链断裂": 11,
-      "篇幅过短": 3,
-      "因果倒置": 1
+    "db_review_fail_rows": 15,
+    "db_review_fail_issue_records": 17,
+    "db_review_fail_issue_kinds": {
+      "时间线": 9,
+      "信息差": 6,
+      "因果": 2
     },
-    "per_chapter": {
-      "1": {
-        "auto_rounds": 0,
-        "issues": 0,
-        "kinds": {}
-      },
-      "2": {
-        "auto_rounds": 1,
-        "issues": 1,
-        "kinds": {
-          "进度倒回": 1,
-          "重复桥段": 2
+    "note_driver_vs_db": "old4_result.json 的 manual_issue_kinds(23) 为驱动各轮保留 issues 的累计；实验库实际 15 条失败审校行/17 条问题记录，口径不同，不用于同口径比较",
+    "per_chapter": [
+      {
+        "chapter": 1,
+        "status": "final",
+        "words": 1183,
+        "rounds": 2,
+        "technical_retries": 0,
+        "needed_out_of_band": true,
+        "manual_fix_actions": 1,
+        "manual_fix_modes": [
+          "BUMP"
+        ],
+        "driver_issue_records": 1,
+        "db_review_fail_rows": 1,
+        "db_review_fail_issue_records": 1,
+        "db_review_fail_kinds": {
+          "时间线": 1
         }
       },
-      "3": {
-        "auto_rounds": 0,
-        "issues": 0,
-        "kinds": {}
-      },
-      "4": {
-        "auto_rounds": 0,
-        "issues": 0,
-        "kinds": {}
-      },
-      "5": {
-        "auto_rounds": 1,
-        "issues": 2,
-        "kinds": {
-          "重复桥段": 4,
-          "进度倒回": 2
+      {
+        "chapter": 2,
+        "status": "final",
+        "words": 1377,
+        "rounds": 2,
+        "technical_retries": 0,
+        "needed_out_of_band": true,
+        "manual_fix_actions": 1,
+        "manual_fix_modes": [
+          "FULL"
+        ],
+        "driver_issue_records": 1,
+        "db_review_fail_rows": 1,
+        "db_review_fail_issue_records": 1,
+        "db_review_fail_kinds": {
+          "时间线": 1
         }
       },
-      "6": {
-        "auto_rounds": 8,
-        "issues": 11,
-        "kinds": {
-          "重复桥段": 2,
-          "进度倒回": 5,
-          "时间指代错乱": 7,
-          "伏笔链断裂": 3
+      {
+        "chapter": 3,
+        "status": "final",
+        "words": 1327,
+        "rounds": 2,
+        "technical_retries": 0,
+        "needed_out_of_band": true,
+        "manual_fix_actions": 1,
+        "manual_fix_modes": [
+          "QUOTE"
+        ],
+        "driver_issue_records": 1,
+        "db_review_fail_rows": 1,
+        "db_review_fail_issue_records": 1,
+        "db_review_fail_kinds": {
+          "信息差": 1
         }
       },
-      "7": {
-        "auto_rounds": 0,
-        "issues": 0,
-        "kinds": {}
+      {
+        "chapter": 4,
+        "status": "final",
+        "words": 1254,
+        "rounds": 2,
+        "technical_retries": 1,
+        "needed_out_of_band": false,
+        "manual_fix_actions": 0,
+        "manual_fix_modes": [],
+        "driver_issue_records": 0,
+        "db_review_fail_rows": 0,
+        "db_review_fail_issue_records": 0,
+        "db_review_fail_kinds": {}
       },
-      "8": {
-        "auto_rounds": 1,
-        "issues": 1,
-        "kinds": {
-          "进度倒回": 1,
-          "时间指代错乱": 1
+      {
+        "chapter": 5,
+        "status": "final",
+        "words": 1554,
+        "rounds": 1,
+        "technical_retries": 0,
+        "needed_out_of_band": false,
+        "manual_fix_actions": 0,
+        "manual_fix_modes": [],
+        "driver_issue_records": 0,
+        "db_review_fail_rows": 0,
+        "db_review_fail_issue_records": 0,
+        "db_review_fail_kinds": {}
+      },
+      {
+        "chapter": 6,
+        "status": "final",
+        "words": 1811,
+        "rounds": 1,
+        "technical_retries": 0,
+        "needed_out_of_band": false,
+        "manual_fix_actions": 0,
+        "manual_fix_modes": [],
+        "driver_issue_records": 0,
+        "db_review_fail_rows": 0,
+        "db_review_fail_issue_records": 0,
+        "db_review_fail_kinds": {}
+      },
+      {
+        "chapter": 7,
+        "status": "final",
+        "words": 1492,
+        "rounds": 1,
+        "technical_retries": 0,
+        "needed_out_of_band": false,
+        "manual_fix_actions": 0,
+        "manual_fix_modes": [],
+        "driver_issue_records": 0,
+        "db_review_fail_rows": 0,
+        "db_review_fail_issue_records": 0,
+        "db_review_fail_kinds": {}
+      },
+      {
+        "chapter": 8,
+        "status": "final",
+        "words": 2286,
+        "rounds": 4,
+        "technical_retries": 0,
+        "needed_out_of_band": true,
+        "manual_fix_actions": 3,
+        "manual_fix_modes": [
+          "QUOTE",
+          "BUMP",
+          "FULL"
+        ],
+        "driver_issue_records": 3,
+        "db_review_fail_rows": 1,
+        "db_review_fail_issue_records": 1,
+        "db_review_fail_kinds": {
+          "时间线": 1
         }
       },
-      "9": {
-        "auto_rounds": 0,
-        "issues": 0,
-        "kinds": {}
+      {
+        "chapter": 9,
+        "status": "final",
+        "words": 1445,
+        "rounds": 6,
+        "technical_retries": 1,
+        "needed_out_of_band": true,
+        "manual_fix_actions": 5,
+        "manual_fix_modes": [
+          "QUOTE",
+          "QUOTE",
+          "QUOTE",
+          "BUMP",
+          "FULL"
+        ],
+        "driver_issue_records": 5,
+        "db_review_fail_rows": 4,
+        "db_review_fail_issue_records": 5,
+        "db_review_fail_kinds": {
+          "时间线": 3,
+          "信息差": 2
+        }
       },
-      "10": {
-        "auto_rounds": 15,
-        "issues": 20,
-        "kinds": {
-          "篇幅过短": 3,
-          "伏笔链断裂": 8,
-          "重复桥段": 5,
-          "时间指代错乱": 15,
-          "进度倒回": 7,
-          "因果倒置": 1
+      {
+        "chapter": 10,
+        "status": "final",
+        "words": 1108,
+        "rounds": 13,
+        "technical_retries": 1,
+        "needed_out_of_band": true,
+        "manual_fix_actions": 12,
+        "manual_fix_modes": [
+          "FULL",
+          "BUMP",
+          "QUOTE",
+          "QUOTE",
+          "QUOTE",
+          "FULL",
+          "BUMP",
+          "QUOTE",
+          "QUOTE",
+          "FULL",
+          "BUMP",
+          "FULL"
+        ],
+        "driver_issue_records": 12,
+        "db_review_fail_rows": 7,
+        "db_review_fail_issue_records": 8,
+        "db_review_fail_kinds": {
+          "信息差": 3,
+          "时间线": 3,
+          "因果": 2
         }
       }
+    ],
+    "ledger_audit": {
+      "valid": false,
+      "story_deltas_rows": 0,
+      "story_ledgers_rows": 0,
+      "reason": "改动前代码不写 story_deltas/story_ledgers；audit_old4.json 只跑了 continuity.local，无法代表账本四类规则，不能与新臂并列成 0/0"
+    }
+  },
+  "new": {
+    "real_chapters": 10,
+    "final_chapters": 10,
+    "words": 15834,
+    "target_words": 15000,
+    "accept_range": [
+      15000,
+      15750
+    ],
+    "completion_acceptance": false,
+    "completion_note": "15834 > 15750 字数上限；expansions.complete=0, audit_cursor=0",
+    "needs_out_of_band_chapters": 3,
+    "needs_out_of_band_idx": [
+      5,
+      6,
+      10
+    ],
+    "basis": "单次 write 流程内部自动修订用尽后仍出现 stage=review 且 issues 非空的放弃记录，并依赖外部重试脚本调用 repair 才定稿的章节",
+    "auto_repair_rows": 26,
+    "auto_repair_issue_records": 49,
+    "auto_repair_issue_kinds": {
+      "进度倒回": 11,
+      "重复桥段": 9,
+      "时间指代错乱": 18,
+      "伏笔链断裂": 9,
+      "篇幅过短": 2
     },
-    "final_review_failures": 9,
+    "review_abandoned_rows": 9,
+    "review_abandoned_per_chapter": {
+      "5": 1,
+      "6": 3,
+      "10": 5
+    },
+    "review_abandoned_issue_records": 18,
+    "review_abandoned_issue_kinds": {
+      "重复桥段": 4,
+      "进度倒回": 5,
+      "伏笔链断裂": 2,
+      "时间指代错乱": 5,
+      "篇幅过短": 1,
+      "因果倒置": 1
+    },
+    "all_issue_records": 67,
+    "auto_repaired_chapters_internal_only": [
+      2,
+      8
+    ],
+    "external_retry_chapters": [
+      5,
+      6,
+      10
+    ],
+    "ch10": {
+      "auto_repair_rows_in_db": 15,
+      "review_fail_rows": 5,
+      "retry_script_calls": 3,
+      "retry_script_result": "前2次失败，第3次成功定稿"
+    },
+    "note_on_3_rounds": "此前文档写的“自动修订 3 轮”仅指 retry_ch.py 的 3 次 repair 调用；实验库中第 10 章 auto-repair 证据行为 15 条",
+    "per_chapter": [
+      {
+        "chapter": 1,
+        "status": "final",
+        "words": 1841,
+        "auto_repair_rows": 0,
+        "auto_issue_records": 0,
+        "auto_issue_kinds": {},
+        "review_ok_rows": 1,
+        "review_fail_rows": 0,
+        "review_fail_revs": [],
+        "review_fail_issue_records": 0,
+        "review_fail_issue_kinds": {},
+        "needed_out_of_band": false,
+        "external_repair_script": "",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 2,
+        "status": "final",
+        "words": 1306,
+        "auto_repair_rows": 1,
+        "auto_issue_records": 3,
+        "auto_issue_kinds": {
+          "进度倒回": 1,
+          "重复桥段": 2
+        },
+        "review_ok_rows": 1,
+        "review_fail_rows": 0,
+        "review_fail_revs": [],
+        "review_fail_issue_records": 0,
+        "review_fail_issue_kinds": {},
+        "needed_out_of_band": false,
+        "external_repair_script": "",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 3,
+        "status": "final",
+        "words": 1647,
+        "auto_repair_rows": 0,
+        "auto_issue_records": 0,
+        "auto_issue_kinds": {},
+        "review_ok_rows": 1,
+        "review_fail_rows": 0,
+        "review_fail_revs": [],
+        "review_fail_issue_records": 0,
+        "review_fail_issue_kinds": {},
+        "needed_out_of_band": false,
+        "external_repair_script": "",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 4,
+        "status": "final",
+        "words": 958,
+        "auto_repair_rows": 0,
+        "auto_issue_records": 0,
+        "auto_issue_kinds": {},
+        "review_ok_rows": 1,
+        "review_fail_rows": 0,
+        "review_fail_revs": [],
+        "review_fail_issue_records": 0,
+        "review_fail_issue_kinds": {},
+        "needed_out_of_band": false,
+        "external_repair_script": "",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 5,
+        "status": "final",
+        "words": 1358,
+        "auto_repair_rows": 1,
+        "auto_issue_records": 3,
+        "auto_issue_kinds": {
+          "重复桥段": 2,
+          "进度倒回": 1
+        },
+        "review_ok_rows": 1,
+        "review_fail_rows": 1,
+        "review_fail_revs": [
+          3
+        ],
+        "review_fail_issue_records": 3,
+        "review_fail_issue_kinds": {
+          "重复桥段": 2,
+          "进度倒回": 1
+        },
+        "needed_out_of_band": true,
+        "external_repair_script": "repair action after write failed",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 6,
+        "status": "final",
+        "words": 1592,
+        "auto_repair_rows": 8,
+        "auto_issue_records": 13,
+        "auto_issue_kinds": {
+          "重复桥段": 2,
+          "进度倒回": 4,
+          "时间指代错乱": 5,
+          "伏笔链断裂": 2
+        },
+        "review_ok_rows": 1,
+        "review_fail_rows": 3,
+        "review_fail_revs": [
+          7,
+          11,
+          17
+        ],
+        "review_fail_issue_records": 4,
+        "review_fail_issue_kinds": {
+          "伏笔链断裂": 1,
+          "时间指代错乱": 2,
+          "进度倒回": 1
+        },
+        "needed_out_of_band": true,
+        "external_repair_script": "repair action after write failed",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 7,
+        "status": "final",
+        "words": 1971,
+        "auto_repair_rows": 0,
+        "auto_issue_records": 0,
+        "auto_issue_kinds": {},
+        "review_ok_rows": 1,
+        "review_fail_rows": 0,
+        "review_fail_revs": [],
+        "review_fail_issue_records": 0,
+        "review_fail_issue_kinds": {},
+        "needed_out_of_band": false,
+        "external_repair_script": "",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 8,
+        "status": "final",
+        "words": 1350,
+        "auto_repair_rows": 1,
+        "auto_issue_records": 2,
+        "auto_issue_kinds": {
+          "进度倒回": 1,
+          "时间指代错乱": 1
+        },
+        "review_ok_rows": 1,
+        "review_fail_rows": 0,
+        "review_fail_revs": [],
+        "review_fail_issue_records": 0,
+        "review_fail_issue_kinds": {},
+        "needed_out_of_band": false,
+        "external_repair_script": "",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 9,
+        "status": "final",
+        "words": 2414,
+        "auto_repair_rows": 0,
+        "auto_issue_records": 0,
+        "auto_issue_kinds": {},
+        "review_ok_rows": 1,
+        "review_fail_rows": 0,
+        "review_fail_revs": [],
+        "review_fail_issue_records": 0,
+        "review_fail_issue_kinds": {},
+        "needed_out_of_band": false,
+        "external_repair_script": "",
+        "ch10_auto_repair_rows": null
+      },
+      {
+        "chapter": 10,
+        "status": "final",
+        "words": 1397,
+        "auto_repair_rows": 15,
+        "auto_issue_records": 28,
+        "auto_issue_kinds": {
+          "篇幅过短": 2,
+          "伏笔链断裂": 7,
+          "重复桥段": 3,
+          "时间指代错乱": 12,
+          "进度倒回": 4
+        },
+        "review_ok_rows": 1,
+        "review_fail_rows": 5,
+        "review_fail_revs": [
+          3,
+          9,
+          15,
+          21,
+          27
+        ],
+        "review_fail_issue_records": 11,
+        "review_fail_issue_kinds": {
+          "篇幅过短": 1,
+          "时间指代错乱": 3,
+          "进度倒回": 3,
+          "重复桥段": 2,
+          "伏笔链断裂": 1,
+          "因果倒置": 1
+        },
+        "needed_out_of_band": true,
+        "external_repair_script": "retry_ch.py 3 repair calls after resume repair failures",
+        "ch10_auto_repair_rows": 15
+      }
+    ],
     "ledger": {
       "through_chapter": 10,
-      "relationships": [
-        {
-          "source": "沈知遥",
-          "target": "周予安",
-          "status": "恋人；在书签背面写下“等你回来”，送他上火车",
-          "since_chapter": 10,
-          "quote": "书签背面有一行字，她的笔迹，很小：等你回来。"
-        },
-        {
-          "source": "沈知遥",
-          "target": "老梁",
-          "status": "班主任；在讲台前宣布校庆每班需出一个节目",
-          "since_chapter": 4,
-          "quote": "老梁站在讲台前，拿粉笔头敲了敲黑板边缘，说每个班得出一个节目，唱歌跳舞朗诵都行，别空着。"
-        },
-        {
-          "source": "周予安",
-          "target": "沈知遥",
-          "status": "恋人；临别承诺带银杏叶，并留言要她留笔记本第一页",
-          "since_chapter": 10,
-          "quote": "“回来给你带海城的银杏叶。”"
-        },
-        {
-          "source": "沈知遥",
-          "target": "许棠",
-          "status": "好友；许棠递给她带挡板黑色谱架，演出后在远处招手催她换衣服，散场后在校门口分手",
-          "since_chapter": 6,
-          "quote": "许棠把一个带挡板的黑色谱架让她抱着，两个人从侧边那道窄门挤进去。"
-        },
-        {
-          "source": "许棠",
-          "target": "沈知遥",
-          "status": "好友；递谱架、后台招手催她换衣服",
-          "since_chapter": 6,
-          "quote": "许棠在远处冲她招手，催她换衣服。"
-        }
-      ],
-      "timeline": {
-        "story_day": 9,
-        "date_label": "寒假前一周；周三早上六点半火车",
-        "time_of_day": "清晨",
-        "chapter": 10,
-        "quote": "周三早上六点半的火车。她五点半出的门，围巾绕了两圈，手里攥着那本深蓝色笔记本。",
-        "relative_from_prev": "寒假前一周",
-        "day_offset": 0
-      },
+      "chapters": 10,
+      "relationships": 5,
       "events": 38,
       "items": 13,
-      "threads": [
-        [
-          "半张发黄旧车票",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "旧车票",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "海城",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "「海城」",
-          "open",
-          [
-            "周予安",
-            "沈知遥",
-            "许棠"
-          ]
-        ],
-        [
-          "校庆节目",
-          "resolved",
-          [
-            "周予安",
-            "沈知遥",
-            "老梁",
-            "许棠"
-          ]
-        ],
-        [
-          "「给妈妈」字迹",
-          "resolved",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "「半张发黄旧车票」",
-          "resolved",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "「校庆节目」",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "周予安入场即来",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "白裙裙角蹭灰",
-          "open",
-          [
-            "沈知遥"
-          ]
-        ],
-        [
-          "海城榕树之约",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "银杏叶",
-          "open",
-          []
-        ],
-        [
-          "明早巷口一起上学之约",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "香樟树下雨中表白",
-          "resolved",
-          []
-        ],
-        [
-          "海城之行",
-          "open",
-          []
-        ],
-        [
-          "海城银杏叶约定",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ],
-        [
-          "“第一页给我留着”",
-          "open",
-          [
-            "周予安",
-            "沈知遥"
-          ]
-        ]
-      ],
-      "open_threads": [
-        "半张发黄旧车票",
-        "旧车票",
-        "海城",
-        "「海城」",
-        "「校庆节目」",
-        "周予安入场即来",
-        "白裙裙角蹭灰",
-        "海城榕树之约",
-        "银杏叶",
-        "明早巷口一起上学之约",
-        "海城之行",
-        "海城银杏叶约定",
-        "“第一页给我留着”"
-      ]
+      "threads": 17,
+      "open_threads": 13
+    },
+    "ledger_audit": {
+      "valid": true,
+      "story_deltas_rows": 10,
+      "story_ledgers_rows": 10,
+      "issue_kinds": {},
+      "chapters_with_conflicts": 0,
+      "note": "audit_new9.json 用最终代码的账本+四类规则复核，10 章均 0 冲突"
     }
+  },
+  "audit_comparability": {
+    "old_valid": false,
+    "new_valid": true,
+    "note": "old4 库 story_deltas=0，旧审计不适用账本四类规则，不能与新臂并列成 0/0；仅新臂 audit_new9 有效"
+  },
+  "limitations": [
+    "两臂均未通过完结验收：旧臂 14837 字低于下限 15000；新臂 15834 字高于上限 15750；两库 expansions.complete=0、audit_cursor=0",
+    "样本仅一本测试书、一个模型（deepseek-v4.1-flash）、10 章，不能外推为统计结论",
+    "新臂仍有 3/10 章（5、6、10）需要外部 repair 重试脚本；共 9 条审校放弃记录；第 10 章库内 auto-repair 15 条"
+  ],
+  "intermediate_files": {
+    "new9_result.json": "resume 脚本在 retry_ch.py 之前的中间产物：needs_manual=1, final=9, ledger_through=9；最终汇总以本文件与 new9_final_result.json 为准",
+    "audit_old4.json": "无效对照，原因见 audit_comparability"
   }
 }
