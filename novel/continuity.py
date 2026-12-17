@@ -264,6 +264,25 @@ def _rows(obj, key, default=None):
     raise ValueError(f"审校结果缺少有效的 {key} 数组")
 
 
+_NON_ISSUE = (
+    "不作为硬冲突报出",
+    "不构成硬冲突",
+    "不构成直接矛盾",
+    "不构成明确冲突",
+    "无法证明硬冲突",
+    "不属于冲突",
+    "不是冲突",
+    "不作为冲突",
+    "没有直接矛盾",
+    "不构成矛盾",
+    "无需修改",
+)
+
+
+def _self_negating(message):
+    return any(marker in message for marker in _NON_ISSUE) or message.rstrip().endswith("不报。")
+
+
 def _checked(result, idx, text, bodies):
     def valid(row, fields):
         return isinstance(row, dict) and all(
@@ -349,7 +368,9 @@ def review(
         # Preserve a supported conflict before asking for any more segments or lookups.
         if result.get("issues"):
             found, _ = _checked({"issues": result["issues"]}, idx, text, bodies)
-            return found, {"events": events}
+            found = [row for row in found if not _self_negating(row["message"])]
+            if found:
+                return found, {"events": events}
         originals = []
         for i in _rows(result, "lookup", []):
             if type(i) is int and 0 < i < idx and i in bodies:
@@ -368,6 +389,7 @@ def review(
                 {**material, "originals": originals},
             )
         found, recorded = _checked(result, idx, text, bodies)
+        found = [row for row in found if not _self_negating(row["message"])]
         issues.extend(row for row in found if row not in issues)
         events.extend(row for row in recorded if row not in events)
         if issues or start + len(text) >= len(body):
