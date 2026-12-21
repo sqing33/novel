@@ -1,6 +1,5 @@
 """Derive memory only from accepted revisions in the requested past."""
 
-import difflib
 import re
 from collections import Counter
 from typing import Literal
@@ -47,39 +46,43 @@ def revision(ch, rev):
         raise HTTPException(409, "章节已被其他操作修改，请保留本地稿并刷新核对。")
 
 
-def _change_terms(ch, values):
-    """从本章改动里取可做文本证据的连续片段（>=8 字，空白无关）。"""
-    terms = set()
-    for field in ("content", "summary"):
-        if field in values:
-            terms |= _terms_between(ch.get(field, "") or "", values.get(field) or "")
-    if "changes" in values:
-        old_changes = dump(ch.get("changes") or [])
-        new_changes = values.get("changes") or ""
-        if isinstance(new_changes, list):
-            new_changes = dump(new_changes)
-        terms |= _terms_between(old_changes, new_changes)
-    return {t for t in terms if len(t) >= 8}
+_SENT_SPLIT = re.compile(r"(?<=[。！？!?])")
 
 
-def _terms_between(old, new):
-    old = old or ""
-    new = new or ""
-    if old == new:
+def _changed_quotes(ch, values):
+    """被改掉的原文原句（整句、>=6 字）。只认整句原句，绝不做 n-gram 片段匹配。"""
+    new = values.get("content")
+    if new is None:
         return set()
-    sm = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    old = ch.get("content") or ""
     out = set()
-    for tag, i1, i2, j1, j2 in sm.get_opcodes():
-        if tag == "equal":
-            continue
-        for block in (old[i1:i2], new[j1:j2]):
-            block = "".join(block.split())
-            if len(block) >= 8:
-                out.add(block)
-            for piece in re.split(r"[，。！？、；：,.;:!?\n]", block):
-                piece = piece.strip()
-                if len(piece) >= 8:
-                    out.add(piece)
+    for part in _SENT_SPLIT.split(old):
+        s = part.strip()
+        if len(s) >= 6 and s not in new:
+            out.add(s)
+    return out
+
+
+def _affected_later(c, ch, values):
+    """保守判定：只认「被改动的原文原句在后章被原样引用」或「账本 delta 引用了它」。
+    判不出来就返回空集合（宁可不动，不要成片作废）。"""
+    quotes = _changed_quotes(ch, values)
+    if not quotes:
+        return set()
+    out = set()
+    for row in c.execute(
+        "SELECT id,content,summary,changes FROM chapters WHERE book_id=? AND idx>? AND status='final'",
+        (ch["book_id"], ch["idx"]),
+    ).fetchall():
+        hay = (row["content"] or "") + (row["summary"] or "") + (row["changes"] or "")
+        if any(q in hay for q in quotes):
+            out.add(row["id"])
+    for row in c.execute(
+        "SELECT chapter_id, delta FROM story_deltas WHERE book_id=? AND idx>?",
+        (ch["book_id"], ch["idx"]),
+    ).fetchall():
+        if any(q in (row["delta"] or "") for q in quotes):
+            out.add(row["chapter_id"])
     return out
 
 
@@ -99,19 +102,14 @@ def save(c, ch, changes, *, generated=False, narrow=False):
     history(c, ch)
     if any(k in values for k in ("content", "changes", "summary")):
         if ch["status"] == "final":
-            terms = _change_terms(ch, values) if narrow else set()
+            affected = _affected_later(c, ch, values) if narrow else None
             for later in c.execute(
                 "SELECT id FROM chapters WHERE book_id=? AND idx>? AND status='final'",
                 (ch["book_id"], ch["idx"]),
             ).fetchall():
                 old = one(c, "chapters", later["id"])
-                if narrow:
-                    # 级联收窄：只把「正文/摘要/记忆里直接引用被改文字片段」的后续
-                    # final 章置 stale，不再把后面所有章一律作废。判据是文本证据
-                    # （被改动的连续片段 >= 8 字必须出现在后章正文/摘要/changes）。
-                    hay = (old.get("content") or "") + (old.get("summary") or "") + dump(old.get("changes") or [])
-                    if not (terms and any(term in hay for term in terms)):
-                        continue
+                if narrow and later["id"] not in affected:
+                    continue
                 history(c, old)
                 update(
                     c, "chapters", old["id"], {"status": "stale", "rev": old["rev"] + 1}
