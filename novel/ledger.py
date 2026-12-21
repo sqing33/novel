@@ -59,6 +59,21 @@ import re
 
 from .store import dump, home, now
 
+
+def thread_key(name):
+    """伏笔名称归一化：去标点空白、忽略大小写，用于同线索去重合并。"""
+    return re.sub(r"[\W_]+", "", str(name or "")).casefold()
+
+
+def same_thread(a, b):
+    """同名或包含关系（较短名 >=3 字）视为同一条线索的别名。"""
+    ka, kb = thread_key(a), thread_key(b)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    return min(len(ka), len(kb)) >= 3 and (ka in kb or kb in ka)
+
 SCHEMA = "novel.story_state/1"
 TOP_KEYS = (
     "schema",
@@ -737,7 +752,7 @@ def _apply(state, delta, chapter, rev=0, title="", summary="", updated="", conte
         known = item.get("known_by") or []
         resolved = item.get("resolved", False)
         for thread in threads:
-            if thread.get("name") == name:
+            if thread.get("name") == name or same_thread(thread.get("name"), name):
                 thread["status"] = "resolved" if resolved and not opened else "open"
                 thread["last_chapter"] = chapter
                 if detail:
