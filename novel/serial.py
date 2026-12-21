@@ -252,6 +252,40 @@ def final_checks(meter, d, plan, chapters):
     return words
 
 
+def _repair_total_words(meter, d, plan, book):
+    """终检「总字数」不足：挑当前最短于预算的章，用 repair.expand 安全补写。
+
+    补写走 ms.save(..., narrow=True)：只把正文引用被改片段的后续 final 章置 stale，
+    不触发整书级联；补写调用 repair.expand 自带的字数区间与重复桥段检查。
+    """
+    target = d["target"]
+    budgets = [ch["words"] for _, _, ch in continuity._outline(plan)]
+    tried = set()
+    while sum(map(length, book)) < target:
+        cand = [i for i in range(len(book)) if i not in tried and budgets[i] - length(book[i]) >= 200]
+        if not cand:
+            break
+        i = max(cand, key=lambda x: budgets[x] - length(book[x]))
+        tried.add(i)
+        meter.step = f"总字数补写 · 第 {i + 1}/{len(book)} 章"
+        with db(False) as c:
+            state = ledger.load(c, meter.bid, through=book[i]["idx"] - 1)
+        prev_end = book[i - 1]["content"][-600:] if i else ""
+        text = repair.expand(meter, plan, book[i], budgets[i], state, prev_end, book[: i + 1])
+        if not text:
+            continue
+        with db() as c:
+            jobs.active(c, meter.rid)
+            book[i] = ms.save(c, book[i], {"content": text}, generated=True, narrow=True)
+        book[i] = extract_chapter(meter, book[i])
+        book[i] = run_chapter(meter, d, plan, book, i, budgets[i], len(book))
+    new_issues = continuity.local(plan, book, True)
+    with db() as c:
+        c.execute("UPDATE expansions SET issues=? WHERE book_id=?", (dump(new_issues), meter.bid))
+    return f"总字数补写完成：{sum(map(length, book))} 字，余 {len(new_issues)} 条终检问题"
+
+
+
 def write_book(meter, d):
     if d["complete"]:
         return "本书已完结"
@@ -286,6 +320,8 @@ def write_book(meter, d):
             )
     start = next((i for i, ch in enumerate(book) if ch["status"] != "final"), total)
     count = meter.request.count
+    if meter.request.action == "repair" and any(str(x.get("kind")) == "总字数" for x in issues):
+        return _repair_total_words(meter, d, plan, book)
     if meter.request.action == "repair":
         target = failed[0] - 1 if failed else (start if start < total else None)
         if target is None:
