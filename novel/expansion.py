@@ -306,6 +306,11 @@ def execute(bid, rid, body):
             if isinstance(exc, ValueError)
             else "任务中断，请检查书库后继续（" + type(exc).__name__ + "）"
         )
+        if guard_snap is not None:
+            try:
+                guard.check(bid, guard_before, guard_snap, body.action)
+            except ValueError as guard_exc:
+                msg = str(guard_exc)
         with db() as c:
             c.execute(
                 "UPDATE runs SET status='failed',error=?,updated=? WHERE id=? AND status='running'",

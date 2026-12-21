@@ -36,9 +36,10 @@ def _book(tmp_path, monkeypatch, texts):
 
 
 def test_narrow_stale_only_when_old_quote_quoted_later(tmp_path, monkeypatch):
+    quote = "庙里没有人这句话他一直记到很多年以后。"
     bid, parts = _book(tmp_path, monkeypatch, [
-        "山门开着一半。庙里没有人。",
-        "后来他想起「庙里没有人。」这句话。",
+        "山门开着一半。" + quote,
+        "后来他想起「" + quote + "」便笑了。",
         "第三章完全无关。",
     ])
     with store.db() as c:

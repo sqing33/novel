@@ -58,7 +58,7 @@ def _changed_quotes(ch, values):
     out = set()
     for part in _SENT_SPLIT.split(old):
         s = part.strip()
-        if len(s) >= 6 and s not in new:
+        if len(s) >= 16 and s not in new:
             out.add(s)
     return out
 
