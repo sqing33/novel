@@ -271,7 +271,7 @@ def write_book(meter, d):
             failed = c.execute(
                 """SELECT ch.idx FROM expansion_reviews r JOIN chapters ch
                 ON ch.id=r.chapter_id WHERE ch.book_id=? AND r.issues!='[]' AND ch.rev=r.rev
-                AND r.stage NOT IN ('local','auto-repair')
+                AND r.stage != 'auto-repair'
                 ORDER BY r.rowid DESC LIMIT 1""",
                 (meter.bid,),
             ).fetchone()
