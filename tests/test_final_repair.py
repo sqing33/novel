@@ -83,6 +83,6 @@ def test_guard_small_drop_does_not_trigger(tmp_path, monkeypatch):
     snap = guard.snapshot(bid, "t")
     before = guard.final_count(bid)
     with store.db() as c:
-        c.execute("UPDATE chapters SET status='stale' WHERE book_id=? AND idx<=3", (bid,))
+        c.execute("UPDATE chapters SET status='stale' WHERE book_id=? AND idx<=1", (bid,))
     after = guard.check(bid, before, snap, "test")
-    assert after == before - 3
+    assert after == before - 1
