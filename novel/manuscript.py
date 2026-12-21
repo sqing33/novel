@@ -1,5 +1,6 @@
 """Derive memory only from accepted revisions in the requested past."""
 
+import difflib
 import re
 from collections import Counter
 from typing import Literal
@@ -46,7 +47,43 @@ def revision(ch, rev):
         raise HTTPException(409, "章节已被其他操作修改，请保留本地稿并刷新核对。")
 
 
-def save(c, ch, changes, *, generated=False):
+def _change_terms(ch, values):
+    """从本章改动里取可做文本证据的连续片段（>=8 字，空白无关）。"""
+    terms = set()
+    for field in ("content", "summary"):
+        if field in values:
+            terms |= _terms_between(ch.get(field, "") or "", values.get(field) or "")
+    if "changes" in values:
+        old_changes = dump(ch.get("changes") or [])
+        new_changes = values.get("changes") or ""
+        if isinstance(new_changes, list):
+            new_changes = dump(new_changes)
+        terms |= _terms_between(old_changes, new_changes)
+    return {t for t in terms if len(t) >= 8}
+
+
+def _terms_between(old, new):
+    old = old or ""
+    new = new or ""
+    if old == new:
+        return set()
+    sm = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    out = set()
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        for block in (old[i1:i2], new[j1:j2]):
+            block = "".join(block.split())
+            if len(block) >= 8:
+                out.add(block)
+            for piece in re.split(r"[，。！？、；：,.;:!?\n]", block):
+                piece = piece.strip()
+                if len(piece) >= 8:
+                    out.add(piece)
+    return out
+
+
+def save(c, ch, changes, *, generated=False, narrow=False):
     values = {k: v for k, v in changes.items() if k != "rev" and v != ch.get(k)}
     if "plan" in values and ch["locked"] and values.get("locked", True):
         raise HTTPException(409, "请先解锁章纲再修改")
@@ -62,11 +99,19 @@ def save(c, ch, changes, *, generated=False):
     history(c, ch)
     if any(k in values for k in ("content", "changes", "summary")):
         if ch["status"] == "final":
+            terms = _change_terms(ch, values) if narrow else set()
             for later in c.execute(
                 "SELECT id FROM chapters WHERE book_id=? AND idx>? AND status='final'",
                 (ch["book_id"], ch["idx"]),
             ).fetchall():
                 old = one(c, "chapters", later["id"])
+                if narrow:
+                    # 级联收窄：只把「正文/摘要/记忆里直接引用被改文字片段」的后续
+                    # final 章置 stale，不再把后面所有章一律作废。判据是文本证据
+                    # （被改动的连续片段 >= 8 字必须出现在后章正文/摘要/changes）。
+                    hay = (old.get("content") or "") + (old.get("summary") or "") + dump(old.get("changes") or [])
+                    if not (terms and any(term in hay for term in terms)):
+                        continue
                 history(c, old)
                 update(
                     c, "chapters", old["id"], {"status": "stale", "rev": old["rev"] + 1}
