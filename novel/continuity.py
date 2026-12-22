@@ -70,9 +70,16 @@ def _open_threads(chapters):
             value = event["value"].strip()
             # 模型有时在状态后补充说明（如“回收：第4章揭晓”），按前缀识别状态。
             if value.startswith(_CLOSED):
-                pending.pop(name, None)
+                for key in [
+                    k for k in pending if k == name or state_ledger.same_thread(k, name)
+                ]:
+                    pending.pop(key, None)
             elif value.startswith(_OPENED):
-                pending[name] = ch["idx"], event
+                hit = next(
+                    (k for k in pending if k == name or state_ledger.same_thread(k, name)),
+                    None,
+                )
+                pending[hit or name] = ch["idx"], event
     return pending
 
 

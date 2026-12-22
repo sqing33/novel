@@ -4,7 +4,7 @@ import pytest
 
 import types
 
-from novel import guard, manuscript as ms, serial, store
+from novel import guard, ledger, manuscript as ms, serial, store
 
 
 def _book(tmp_path, monkeypatch, texts):
@@ -160,6 +160,25 @@ def test_total_word_repair_stops_on_no_progress(tmp_path, monkeypatch):
     msg = serial._repair_total_words(meter, {"target": 100000}, _word_plan(), book, max_rounds=99, no_progress_limit=2)
     assert calls["n"] == 2
     assert "连续无进展" in msg
+
+
+def test_same_thread_exact_or_explicit_alias_only(monkeypatch):
+    assert ledger.same_thread("白色红笔", "白色 红笔")
+    # 归一化后的子串包含不得算同一条线索（旧判据会把「草稿纸」并进「草稿纸上的长直线」）
+    assert not ledger.same_thread("草稿纸", "草稿纸上的长直线")
+    assert not ledger.same_thread("白色红笔", "白色红笔笔帽刻痕")
+    monkeypatch.setitem(ledger.THREAD_ALIASES, ledger.thread_key("白色红笔"), ledger.thread_key("白色红笔笔帽刻痕"))
+    assert ledger.same_thread("白色红笔", "白色红笔笔帽刻痕")
+
+
+def test_ledger_merge_thread_explicit_alias(monkeypatch):
+    monkeypatch.setitem(ledger.THREAD_ALIASES, ledger.thread_key("白色红笔"), ledger.thread_key("白色红笔笔帽刻痕"))
+    state = ledger.empty("b")
+    delta = {"threads_opened": [{"name": "白色红笔", "detail": "埋下", "quote": "白色红笔"}]}
+    state = ledger.merge(state, delta, chapter=1)
+    delta2 = {"threads_updated": [{"name": "白色红笔笔帽刻痕", "status": "resolved", "quote": "白色红笔笔帽刻痕"}]}
+    state = ledger.merge(state, delta2, chapter=2)
+    assert sum(1 for t in state["threads"] if t["name"].startswith("白色红笔")) == 1
 
 
 def test_guard_snapshot_keep_is_configurable(tmp_path, monkeypatch):

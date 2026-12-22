@@ -59,6 +59,25 @@ import re
 
 from .store import dump, home, now
 
+# 显式别名映射（归一化名 -> 归一化名）：除精确同名外唯一允许的同线索判定。
+THREAD_ALIASES: dict[str, str] = {}
+
+
+def thread_key(name):
+    """伏笔名称归一化：去标点空白、忽略大小写（只做同键比较，不做子串匹配）。"""
+    return re.sub(r"[\W_]+", "", str(name or "")).casefold()
+
+
+def same_thread(a, b):
+    """同一条线索：归一化后精确同名，或 THREAD_ALIASES 里显式登记的别名对。"""
+    ka, kb = thread_key(a), thread_key(b)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    return THREAD_ALIASES.get(ka) == kb or THREAD_ALIASES.get(kb) == ka
+
+
 SCHEMA = "novel.story_state/1"
 TOP_KEYS = (
     "schema",
@@ -737,7 +756,7 @@ def _apply(state, delta, chapter, rev=0, title="", summary="", updated="", conte
         known = item.get("known_by") or []
         resolved = item.get("resolved", False)
         for thread in threads:
-            if thread.get("name") == name:
+            if thread.get("name") == name or same_thread(thread.get("name"), name):
                 thread["status"] = "resolved" if resolved and not opened else "open"
                 thread["last_chapter"] = chapter
                 if detail:
