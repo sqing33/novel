@@ -2,7 +2,7 @@
 
 import pytest
 
-from novel import manuscript as ms, store
+from novel import guard, manuscript as ms, store
 
 
 def _book(tmp_path, monkeypatch, texts):
@@ -51,8 +51,8 @@ def test_narrow_does_not_use_ngram_fragments(tmp_path, monkeypatch):
 
 
 def test_narrow_threshold_is_16_chars(tmp_path, monkeypatch):
-    # 被改掉的整句只有 15 字时不作为原文证据，不会被判成受影响。
-    short = "这是一句十五个字的原句。"  # 13 chars incl punctuation -> below 16
+    # 被改掉的整句不足 16 字时不作为原文证据，不会被判成受影响。
+    short = "这是一句十五个字的原句。"
     bid, parts = _book(tmp_path, monkeypatch, [short + "尾巴。", "这一章也写：" + short, "无关。"])
     with store.db() as c:
         ch1 = store.one(c, "chapters", parts[0]["id"])
@@ -60,3 +60,64 @@ def test_narrow_threshold_is_16_chars(tmp_path, monkeypatch):
         ms.save(c, ch1, {"content": "改过了。"}, narrow=True)
         st = [store.one(c, "chapters", p["id"])["status"] for p in parts]
     assert st[0] == "draft" and st[1] == "final"
+
+
+
+def test_guard_rolls_back_on_mass_stale(tmp_path, monkeypatch):
+    bid, _ = _book(tmp_path, monkeypatch, [f"第{i}章。" for i in range(1, 101)])
+    snap = guard.snapshot(bid, "t")
+    before = guard.final_count(bid)
+    with store.db() as c:
+        c.execute("UPDATE chapters SET status='stale' WHERE book_id=? AND idx<=20", (bid,))
+    with pytest.raises(ValueError) as exc:
+        guard.check(bid, before, snap, "test")
+    assert "保险触发" in str(exc.value)
+    assert guard.final_count(bid) == before
+
+
+def test_guard_small_drop_does_not_trigger(tmp_path, monkeypatch):
+    bid, _ = _book(tmp_path, monkeypatch, [f"第{i}章。" for i in range(1, 101)])
+    snap = guard.snapshot(bid, "t")
+    before = guard.final_count(bid)
+    with store.db() as c:
+        c.execute("UPDATE chapters SET status='stale' WHERE book_id=? AND idx<=1", (bid,))
+    after = guard.check(bid, before, snap, "test")
+    assert after == before - 1
+
+
+def test_guard_snapshot_retention_keeps_latest_three(tmp_path, monkeypatch):
+    bid, _ = _book(tmp_path, monkeypatch, [f"第{i}章。" for i in range(1, 21)])
+    for i in range(5):
+        assert guard.snapshot(bid, f"t{i}") is not None
+    files = list((tmp_path / "snapshots").glob(f"{bid}-*.sqlite"))
+    assert len(files) == 3
+
+
+def test_guard_snapshot_skip_when_disk_low(tmp_path, monkeypatch, caplog):
+    bid, _ = _book(tmp_path, monkeypatch, [f"第{i}章。" for i in range(1, 21)])
+    monkeypatch.setattr(guard, "_free_bytes", lambda: 0)
+    assert guard.snapshot(bid, "low") is None
+    assert not list((tmp_path / "snapshots").glob("*.sqlite"))
+    assert "磁盘余量" in caplog.text
+
+
+def test_guard_snapshot_write_failure_leaves_no_truncated_file(tmp_path, monkeypatch, caplog):
+    bid, _ = _book(tmp_path, monkeypatch, [f"第{i}章。" for i in range(1, 21)])
+
+    def boom(_tmp):
+        raise OSError("no space")
+
+    monkeypatch.setattr(guard, "_backup_db", boom)
+    assert guard.snapshot(bid, "bad") is None
+    d = tmp_path / "snapshots"
+    assert not list(d.glob("*.sqlite"))
+    assert not list(d.glob("*.tmp"))
+    assert "写入失败" in caplog.text
+
+
+def test_guard_snapshot_keep_is_configurable(tmp_path, monkeypatch):
+    bid, _ = _book(tmp_path, monkeypatch, [f"第{i}章。" for i in range(1, 21)])
+    monkeypatch.setenv("NOVEL_GUARD_KEEP", "1")
+    for i in range(3):
+        guard.snapshot(bid, f"k{i}")
+    assert len(list((tmp_path / "snapshots").glob(f"{bid}-*.sqlite"))) == 1

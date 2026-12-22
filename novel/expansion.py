@@ -279,6 +279,12 @@ def end(c, meter, message):
 
 def execute(bid, rid, body):
     meter = Meter(bid, rid, body)
+    guard_snap = guard_before = None
+    if body.action != "plan":
+        from . import guard
+
+        guard_before = guard.final_count(bid)
+        guard_snap = guard.snapshot(bid, f"{body.action}-{rid}")
     try:
         with db(False) as c:
             d = project(c, bid)
@@ -288,6 +294,8 @@ def execute(bid, rid, body):
             from .serial import write_book
 
             message = write_book(meter, d)
+            if guard_snap is not None:
+                guard.check(bid, guard_before, guard_snap, body.action)
             with db() as c:
                 end(c, meter, message)
     except Exception as exc:  # noqa: BLE001 - persist a terminal state for worker failures
@@ -298,6 +306,11 @@ def execute(bid, rid, body):
             if isinstance(exc, ValueError)
             else "任务中断，请检查书库后继续（" + type(exc).__name__ + "）"
         )
+        if guard_snap is not None:
+            try:
+                guard.check(bid, guard_before, guard_snap, body.action)
+            except ValueError as guard_exc:
+                msg = str(guard_exc)
         with db() as c:
             c.execute(
                 "UPDATE runs SET status='failed',error=?,updated=? WHERE id=? AND status='running'",
