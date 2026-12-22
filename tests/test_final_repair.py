@@ -1,10 +1,11 @@
 """终检修复、级联收窄与定稿保险的单元测试。"""
 
-import pytest
-
 import types
 
-from novel import guard, ledger, manuscript as ms, serial, store
+import pytest
+
+from novel import guard, ledger, serial, store
+from novel import manuscript as ms
 
 
 def _book(tmp_path, monkeypatch, texts):
@@ -23,7 +24,7 @@ def _book(tmp_path, monkeypatch, texts):
 
 def test_narrow_stale_only_when_old_quote_quoted_later(tmp_path, monkeypatch):
     quote = "庙里没有人这句话他一直记到很多年以后。"
-    bid, parts = _book(tmp_path, monkeypatch, [
+    _bid, parts = _book(tmp_path, monkeypatch, [
         "山门开着一半。" + quote,
         "后来他想起「" + quote + "」便笑了。",
         "第三章完全无关。",
@@ -39,7 +40,7 @@ def test_narrow_stale_only_when_old_quote_quoted_later(tmp_path, monkeypatch):
 
 def test_narrow_does_not_use_ngram_fragments(tmp_path, monkeypatch):
     # 整段改写产生的 n-gram 不能命中（旧判据的回归案例）
-    bid, parts = _book(tmp_path, monkeypatch, [
+    _bid, parts = _book(tmp_path, monkeypatch, [
         "山门开着一半，风吹进来，庙里没有人，香炉上积着灰。",
         "山门开着，风吹进来，庙里没有人说过的那些往事。",
         "香炉上积着灰。",
@@ -55,7 +56,7 @@ def test_narrow_does_not_use_ngram_fragments(tmp_path, monkeypatch):
 def test_narrow_threshold_is_16_chars(tmp_path, monkeypatch):
     # 被改掉的整句不足 16 字时不作为原文证据，不会被判成受影响。
     short = "这是一句十五个字的原句。"
-    bid, parts = _book(tmp_path, monkeypatch, [short + "尾巴。", "这一章也写：" + short, "无关。"])
+    _bid, parts = _book(tmp_path, monkeypatch, [short + "尾巴。", "这一章也写：" + short, "无关。"])
     with store.db() as c:
         ch1 = store.one(c, "chapters", parts[0]["id"])
         ch1["changes"] = []
@@ -129,7 +130,6 @@ def test_total_word_repair_stops_on_round_limit(tmp_path, monkeypatch):
 
     def expand(*args, **kwargs):
         calls["n"] += 1
-        return None
 
     monkeypatch.setattr(serial.repair, "expand", expand)
     monkeypatch.setattr(serial.continuity, "local", lambda *a, **k: [])
