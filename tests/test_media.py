@@ -220,6 +220,13 @@ def test_upstream_large_image_is_downscaled(client, monkeypatch):
     big = BytesIO()
     Image.new("RGB", (5000, 4000), "teal").save(big, "JPEG")
 
+    def resolve(address):
+        return lambda host, port, **kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))
+        ]
+
+    monkeypatch.setattr(media.socket, "getaddrinfo", resolve("198.18.0.230"))
+
     def handler(request):
         if request.method == "GET":
             return httpx.Response(200, content=big.getvalue())
