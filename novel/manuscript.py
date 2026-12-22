@@ -46,7 +46,47 @@ def revision(ch, rev):
         raise HTTPException(409, "章节已被其他操作修改，请保留本地稿并刷新核对。")
 
 
-def save(c, ch, changes, *, generated=False):
+_SENT_SPLIT = re.compile(r"(?<=[。！？!?])")
+
+
+def _changed_quotes(ch, values):
+    """被改掉的原文原句（整句、>=16 字）。只认整句原句，绝不做 n-gram 片段匹配。"""
+    new = values.get("content")
+    if new is None:
+        return set()
+    old = ch.get("content") or ""
+    out = set()
+    for part in _SENT_SPLIT.split(old):
+        s = part.strip()
+        if len(s) >= 16 and s not in new:
+            out.add(s)
+    return out
+
+
+def _affected_later(c, ch, values):
+    """保守判定：只认「被改动的原文原句在后章被原样引用」或「账本 delta 引用了它」。
+    判不出来就返回空集合（宁可不动，不要成片作废）。"""
+    quotes = _changed_quotes(ch, values)
+    if not quotes:
+        return set()
+    out = set()
+    for row in c.execute(
+        "SELECT id,content,summary,changes FROM chapters WHERE book_id=? AND idx>? AND status='final'",
+        (ch["book_id"], ch["idx"]),
+    ).fetchall():
+        hay = (row["content"] or "") + (row["summary"] or "") + (row["changes"] or "")
+        if any(q in hay for q in quotes):
+            out.add(row["id"])
+    for row in c.execute(
+        "SELECT chapter_id, delta FROM story_deltas WHERE book_id=? AND idx>?",
+        (ch["book_id"], ch["idx"]),
+    ).fetchall():
+        if any(q in (row["delta"] or "") for q in quotes):
+            out.add(row["chapter_id"])
+    return out
+
+
+def save(c, ch, changes, *, generated=False, narrow=False):
     values = {k: v for k, v in changes.items() if k != "rev" and v != ch.get(k)}
     if "plan" in values and ch["locked"] and values.get("locked", True):
         raise HTTPException(409, "请先解锁章纲再修改")
@@ -62,11 +102,14 @@ def save(c, ch, changes, *, generated=False):
     history(c, ch)
     if any(k in values for k in ("content", "changes", "summary")):
         if ch["status"] == "final":
+            affected = _affected_later(c, ch, values) if narrow else None
             for later in c.execute(
                 "SELECT id FROM chapters WHERE book_id=? AND idx>? AND status='final'",
                 (ch["book_id"], ch["idx"]),
             ).fetchall():
                 old = one(c, "chapters", later["id"])
+                if narrow and later["id"] not in affected:
+                    continue
                 history(c, old)
                 update(
                     c, "chapters", old["id"], {"status": "stale", "rev": old["rev"] + 1}

@@ -311,7 +311,7 @@ def write_book(meter, d):
                 record(meter, ch, "review", issues, ledger_data)
             with db() as c:
                 jobs.active(c, meter.rid)
-                ch = ms.save(c, ch, {"content": new_text}, generated=True)
+                ch = ms.save(c, ch, {"content": new_text}, generated=True, narrow=True)
             ch = extract_chapter(meter, ch)
             book[i] = ch
         raise AssertionError("unreachable")
