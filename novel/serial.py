@@ -9,6 +9,10 @@ from .store import db, dump, now, one
 # 每章最多自动修订轮数（每轮重新审校）；超过后保留冲突证据并停下等待人工处理。
 MAX_REPAIR = 3
 
+# 一次「总字数补写」最多尝试的轮数；连续多轮字数未增即提前停，避免无界烧预算。
+MAX_TOTAL_WORD_ROUNDS = 30
+TOTAL_WORD_NO_PROGRESS = 3
+
 
 def length(ch):
     return len("".join(ch["content"].split()))
@@ -252,6 +256,53 @@ def final_checks(meter, d, plan, chapters):
     return words
 
 
+def _repair_total_words(meter, d, plan, book, *, max_rounds=None, no_progress_limit=None):
+    """终检「总字数」不足：挑当前最缺的章，用 repair.expand 安全补写。
+
+    补写走 ms.save(..., narrow=True)：只把正文引用被改原句的后续 final 章置 stale。
+    带轮次上限与连续无进展停止，避免补不动时无限烧预算；补写调用 repair.expand
+    自带的字数区间与重复桥段检查。
+    """
+    target = d["target"]
+    budgets = [ch["words"] for _, _, ch in continuity._outline(plan)]
+    max_rounds = MAX_TOTAL_WORD_ROUNDS if max_rounds is None else max_rounds
+    no_progress_limit = TOTAL_WORD_NO_PROGRESS if no_progress_limit is None else no_progress_limit
+    tried = set()
+    rounds = stalled = 0
+    while sum(map(length, book)) < target and rounds < max_rounds and stalled < no_progress_limit:
+        cand = [i for i in range(len(book)) if i not in tried and budgets[i] - length(book[i]) >= 200]
+        if not cand:
+            break
+        i = max(cand, key=lambda x: budgets[x] - length(book[x]))
+        tried.add(i)
+        rounds += 1
+        before = sum(map(length, book))
+        meter.step = f"总字数补写 · 第 {i + 1}/{len(book)} 章"
+        with db(False) as c:
+            state = ledger.load(c, meter.bid, through=book[i]["idx"] - 1)
+        prev_end = book[i - 1]["content"][-600:] if i else ""
+        text = repair.expand(meter, plan, book[i], budgets[i], state, prev_end, book[: i + 1])
+        if not text:
+            stalled += 1
+            continue
+        with db() as c:
+            jobs.active(c, meter.rid)
+            book[i] = ms.save(c, book[i], {"content": text}, generated=True, narrow=True)
+        book[i] = extract_chapter(meter, book[i])
+        book[i] = run_chapter(meter, d, plan, book, i, budgets[i], len(book))
+        if sum(map(length, book)) > before:
+            stalled = 0
+        else:
+            stalled += 1
+    new_issues = continuity.local(plan, book, True)
+    with db() as c:
+        c.execute("UPDATE expansions SET issues=? WHERE book_id=?", (dump(new_issues), meter.bid))
+    note = ""
+    if sum(map(length, book)) < target:
+        note = f"（轮次上限 {max_rounds} / 连续无进展 {no_progress_limit} 触发，已停）"
+    return f"总字数补写完成：{sum(map(length, book))} 字，余 {len(new_issues)} 条终检问题{note}"
+
+
 def write_book(meter, d):
     if d["complete"]:
         return "本书已完结"
@@ -286,6 +337,8 @@ def write_book(meter, d):
             )
     start = next((i for i, ch in enumerate(book) if ch["status"] != "final"), total)
     count = meter.request.count
+    if meter.request.action == "repair" and any(str(x.get("kind")) == "总字数" for x in issues):
+        return _repair_total_words(meter, d, plan, book)
     if meter.request.action == "repair":
         target = failed[0] - 1 if failed else (start if start < total else None)
         if target is None:

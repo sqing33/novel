@@ -2,7 +2,9 @@
 
 import pytest
 
-from novel import guard, manuscript as ms, store
+import types
+
+from novel import guard, manuscript as ms, serial, store
 
 
 def _book(tmp_path, monkeypatch, texts):
@@ -113,6 +115,51 @@ def test_guard_snapshot_write_failure_leaves_no_truncated_file(tmp_path, monkeyp
     assert not list(d.glob("*.sqlite"))
     assert not list(d.glob("*.tmp"))
     assert "写入失败" in caplog.text
+
+
+def _word_plan():
+    chapters = [{"title": "x", "plan": "x", "words": 1000} for _ in range(10)]
+    return {"volumes": [{"arcs": [{"chapters": chapters}]}]}
+
+
+def test_total_word_repair_stops_on_round_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVEL_HOME", str(tmp_path))
+    store.init()
+    calls = {"n": 0}
+
+    def expand(*args, **kwargs):
+        calls["n"] += 1
+        return None
+
+    monkeypatch.setattr(serial.repair, "expand", expand)
+    monkeypatch.setattr(serial.continuity, "local", lambda *a, **k: [])
+    meter = types.SimpleNamespace(bid="b1", rid="r1", step="")
+    book = [{"idx": i + 1, "content": "字" * 100} for i in range(10)]
+    msg = serial._repair_total_words(meter, {"target": 100000}, _word_plan(), book, max_rounds=2, no_progress_limit=99)
+    assert calls["n"] == 2
+    assert "轮次上限" in msg
+
+
+def test_total_word_repair_stops_on_no_progress(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVEL_HOME", str(tmp_path))
+    store.init()
+    calls = {"n": 0}
+
+    def expand(*args, **kwargs):
+        calls["n"] += 1
+        return "加"
+
+    monkeypatch.setattr(serial.repair, "expand", expand)
+    monkeypatch.setattr(serial.continuity, "local", lambda *a, **k: [])
+    monkeypatch.setattr(serial.jobs, "active", lambda *a, **k: None)
+    monkeypatch.setattr(serial.ms, "save", lambda c, ch, *a, **k: ch)
+    monkeypatch.setattr(serial, "extract_chapter", lambda m, ch: ch)
+    monkeypatch.setattr(serial, "run_chapter", lambda m, d, p, book, i, words, total: book[i])
+    meter = types.SimpleNamespace(bid="b1", rid="r1", step="")
+    book = [{"idx": i + 1, "content": "字" * 100} for i in range(10)]
+    msg = serial._repair_total_words(meter, {"target": 100000}, _word_plan(), book, max_rounds=99, no_progress_limit=2)
+    assert calls["n"] == 2
+    assert "连续无进展" in msg
 
 
 def test_guard_snapshot_keep_is_configurable(tmp_path, monkeypatch):
