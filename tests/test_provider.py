@@ -1,4 +1,5 @@
 import json
+import os
 
 import httpx
 import pytest
@@ -129,6 +130,21 @@ def test_fallback_without_key_and_estimation(run):
     assert call(handler, settings=SETTINGS | {"key": ""}) == {"plan": "风雪夜归"}
     assert streams == [True, False] and emitted == ["风雪夜归"]
     assert len(costs) == 1 and min(costs[0]) > 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="仅非 Windows 生效")
+def test_env_key_wins_over_settings(run, monkeypatch):
+    call, _, _ = run
+    monkeypatch.setenv("NOVEL_API_KEY", " env-only-key ")
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("authorization"))
+        return reply('{"plan":"雪停"}')
+
+    assert call(handler, settings=SETTINGS | {"key": ""}) == {"plan": "雪停"}
+    assert call(handler) == {"plan": "雪停"}
+    assert seen == ["Bearer env-only-key", "Bearer env-only-key"]
 
 
 def test_reasoning_effort_is_forwarded_when_configured(run):

@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator
 import httpx
 
 from . import ledger
+from .local_keys import from_env
 
 _TASKS = {
     "volume": (
@@ -205,7 +206,8 @@ class _NotSent(InterruptedError):
 
 def _request(settings, messages, cancelled):
     url = settings["base_url"].strip().rstrip("/") + "/chat/completions"
-    key = (settings.get("key") or "").strip()
+    # 非 Windows 下环境变量优先，没有环境变量时沿用设置里的密钥。
+    key = from_env("key") or (settings.get("key") or "").strip()
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     payload = {
         "model": settings["model"],
