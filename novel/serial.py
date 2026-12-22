@@ -319,6 +319,12 @@ def write_book(meter, d):
     spent = sum(map(length, book[:start]))
     planned = sum(budgets[:start])
     for i in range(start, stop):
+        if book[i]["status"] == "final":
+            # 窄化级联后 final 章会与 stale 章交错；写批只处理非 final 章，
+            # 跳过中间夹着的 final 章（否则 run_chapter 会把它们改回 draft 并级联）。
+            spent += length(book[i])
+            planned += budgets[i]
+            continue
         meter.step = f"第 {(i - start) // count + 1} 批 · 第 {i + 1}/{total} 章"
         # Spread drift over upcoming chapters and avoid a disproportionately long finale.
         correction = (planned - spent) // min(8, total - i)
