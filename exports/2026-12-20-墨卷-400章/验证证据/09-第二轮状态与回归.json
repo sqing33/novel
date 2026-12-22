@@ -1,0 +1,21 @@
+{
+ "after_fix_attempt": {
+  "complete": false,
+  "audit_cursor": 0,
+  "revision": 6728,
+  "status_counts": {
+   "draft": 2,
+   "final": 36,
+   "stale": 362
+  },
+  "words": 936568,
+  "cost": 248.866692,
+  "note": "narrow 过宽引起级联回退；18:31-19:15; 起于 state_at_400final（final 400, cost 244.994228）"
+ },
+ "commits": [
+  "f84d30c",
+  "0e7bec9",
+  "e6d4307",
+  "d3d02b6"
+ ]
+}

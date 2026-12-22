@@ -1,0 +1,26 @@
+{
+ "final_checks_after_word_restore": {
+  "total": 182,
+  "by_kind": {
+   "伏笔未回收": 181,
+   "总字数": 1
+  },
+  "first": "第 15 章 未通过…结局仍未回收伏笔「黑伞与伞柄胶带缠痕」",
+  "word_issue": "实际正文 993014 字，须在 1000000 至 1050000 字之间，请补写或精简。",
+  "at": "2026-12-22 04:13:23",
+  "state": {
+   "final": 400,
+   "words": 993014,
+   "cost": 303.89944,
+   "revision": 6943,
+   "complete": false,
+   "audit_cursor": 0,
+   "issues": 182
+  }
+ },
+ "enospc": {
+  "snapshot_files": 259,
+  "snapshot_gb": 100,
+  "at": "2026-12-22 04:16"
+ }
+}

@@ -1,0 +1,21 @@
+{
+ "baseline": {
+  "input": 45457600,
+  "output": 4715456,
+  "cost": 128.638848
+ },
+ "after_400final": {
+  "input": 82545998,
+  "output": 9987779,
+  "cost": 244.994228
+ },
+ "delta": {
+  "input": 37088398,
+  "output": 5272323,
+  "cost": 116.35538
+ },
+ "limit_before": 200,
+ "limit_after": 500,
+ "remaining": 255.005772,
+ "note": "累计上限 500 含旧流程已花 128.638848"
+}

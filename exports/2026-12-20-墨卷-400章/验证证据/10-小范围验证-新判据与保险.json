@@ -1,0 +1,34 @@
+{
+ "before": {
+  "final": 400
+ },
+ "A": {
+  "after": {
+   "draft": 1,
+   "final": 399
+  },
+  "stale": []
+ },
+ "B": {
+  "after": {
+   "draft": 1,
+   "final": 398,
+   "stale": 1
+  },
+  "stale": [
+   60
+  ]
+ },
+ "C": {
+  "after": {
+   "draft": 1,
+   "final": 399
+  },
+  "stale": []
+ },
+ "D": {
+  "triggered": true,
+  "message": "保险触发：smallscale-trigger 后定稿章从 400 降到 380（少 20 章，> 阈值 8），已自动回滚到操作前快照。被作废的章：[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]",
+  "after_restore": 400
+ }
+}

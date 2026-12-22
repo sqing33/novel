@@ -1,0 +1,14 @@
+2026-12-21 02:44:37 PROG {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6620, 'issues': 0, 'cost': 244.9942, 'limit': 500.0} 第 400 章已由 AI 自动修订并通过审校 
+2026-12-21 02:44:37 RUN_DONE {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6620, 'issues': 0, 'cost': 244.9942, 'limit': 500.0} 第 400 章已由 AI 自动修订并通过审校
+2026-12-21 02:44:37 START finish 108070edb5d341c1bb936fba9a1bcee6 {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6620, 'issues': 0, 'cost': 244.9942, 'limit': 500.0}
+2026-12-21 02:44:37 PROG {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6621, 'issues': 0, 'cost': 244.9942, 'limit': 500.0} 准备扩写 
+2026-12-21 02:44:44 RUN_FAILED 第 25 章未通过，请修订后继续。同一章内动作/描写句重复出现：香樟树在窗外晃了晃，傍晚的风从走廊一头吹到另一头，把墙报上翘起的纸角掀起来又按下去。 {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6621, 'issues': 189, 'cost': 244.9942, 'limit': 500.0}
+2026-12-21 02:44:44 START repair 142ced9f31454b7689051eab3b1deb0f {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6621, 'issues': 189, 'cost': 244.9942, 'limit': 500.0}
+2026-12-21 02:44:44 PROG {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6622, 'issues': 189, 'cost': 244.9942, 'limit': 500.0} 准备扩写 
+2026-12-21 02:44:48 PROG {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6622, 'issues': 189, 'cost': 244.9942, 'limit': 500.0} 当前没有待自动修订的章节 
+2026-12-21 02:44:48 RUN_DONE {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6622, 'issues': 189, 'cost': 244.9942, 'limit': 500.0} 当前没有待自动修订的章节
+2026-12-21 02:44:48 START repair d8a7008ce9974568af7452bd2ba57a5e {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6622, 'issues': 189, 'cost': 244.9942, 'limit': 500.0}
+2026-12-21 02:44:48 PROG {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6623, 'issues': 189, 'cost': 244.9942, 'limit': 500.0} 准备扩写 
+2026-12-21 02:44:51 PROG {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6623, 'issues': 189, 'cost': 244.9942, 'limit': 500.0} 当前没有待自动修订的章节 
+2026-12-21 02:44:51 RUN_DONE {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6623, 'issues': 189, 'cost': 244.9942, 'limit': 500.0} 当前没有待自动修订的章节
+2026-12-21 02:44:52 START repair d628d395938a4ab4a5650fa98f8fa1af {'final': 400, 'total': 400, 'words': 938482, 'complete': False, 'audit_cursor': 0, 'revision': 6623, 'issues': 189, 'cost': 244.9942, 'limit': 500.0}

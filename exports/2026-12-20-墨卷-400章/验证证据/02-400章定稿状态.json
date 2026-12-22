@@ -1,0 +1,17 @@
+{
+ "snapshot_file": "state_at_400final.sqlite (before final_checks blocked, after 8 no-op repair attempts)",
+ "complete": false,
+ "audit_cursor": 0,
+ "revision": 6703,
+ "spending_limit": 500.0,
+ "issues_count": 189,
+ "status_counts": {
+  "final": 400
+ },
+ "usage": {
+  "input": 82545998,
+  "output": 9987779,
+  "cost": 244.994228
+ },
+ "words_after_400final": 938482
+}

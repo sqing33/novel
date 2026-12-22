@@ -1,0 +1,32 @@
+{
+ "before": {
+  "draft": 1,
+  "final": 66,
+  "stale": 333
+ },
+ "after_save_final_ch2": {
+  "draft": 2,
+  "final": 1,
+  "stale": 397
+ },
+ "ch2": {
+  "rev_before": 30,
+  "rev_after": 31,
+  "status_after": "draft"
+ },
+ "stale_range_after": [
+  3,
+  400,
+  397
+ ],
+ "before_draft_save": {
+  "draft": 2,
+  "final": 1,
+  "stale": 397
+ },
+ "after_save_draft_ch67": {
+  "draft": 2,
+  "final": 1,
+  "stale": 397
+ }
+}

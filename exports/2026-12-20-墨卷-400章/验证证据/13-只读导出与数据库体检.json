@@ -1,0 +1,32 @@
+{
+ "export_file": "C:/Codes/novel/.worktrees/feat-auto-20261220-16d20830/2026-12-20-墨卷-新流程全文实测\\全文导出-400章final-993014字-未完结审校.txt",
+ "bytes": 3016763,
+ "chars": 1028878,
+ "chapters": 400,
+ "first": "第1章 九月第一天",
+ "last": "第400章 晚风经过篮球场",
+ "app_words": 993014,
+ "whole_ws_chars": 997061,
+ "heading_ws_chars": 4047,
+ "note": "字数口径 = app words: sum(len(''.join(content.split()))) over 400 chapters = 993,014; whole export ws 997,061 incl 400 headings(4,047)",
+ "integrity_check": "ok",
+ "quick_check": "ok",
+ "journal_mode": "wal",
+ "sidecars": {
+  "wal": {
+   "exists": true,
+   "bytes": 0,
+   "created": "2026-12-22 10:49"
+  },
+  "shm": {
+   "exists": true,
+   "bytes": 32768
+  },
+  "journal": false
+ },
+ "db_sha_before": "d878da6be5c7b2ac19dedc4c4fbbaf02f84bff1ba7455a56a611c444324fd6ee",
+ "db_sha_after": "d878da6be5c7b2ac19dedc4c4fbbaf02f84bff1ba7455a56a611c444324fd6ee",
+ "changed_db": false,
+ "sidecar_note": "导出用项目 media.export→store.db(False) 以读写连接打开 WAL-mode 库，随之生成空 -wal(0B)/-shm(32KB)；DB 本体 sha 与 mtime(04:13:23) 未变，内容无改动；integrity_check=ok",
+ "db_mtime": "2026-12-22 04:13:23"
+}
