@@ -63,6 +63,20 @@ _NON_ISSUE = re.compile(
 def _open_threads(chapters):
     pending = {}
     for ch in chapters:
+        body = ch.get("content") or ""
+        # 未回收伏笔只从结构化记忆（changes）里明确标记「埋下」的条目开启，避免审校
+        # 台账把习惯、情绪、普通道具误记为伏笔后无法在结局收束；审校台账仍可提供
+        # 「回收/揭晓」证据。
+        for event in ch.get("changes", []):
+            quote = (event.get("quote") or "").strip()
+            value = (event.get("value") or "").strip()
+            if (
+                event.get("kind") == "伏笔"
+                and value.startswith(_OPENED)
+                and quote
+                and quote in body
+            ):
+                pending[event["name"]] = ch["idx"], event
         for event in _events(ch):
             if event["kind"] != "伏笔":
                 continue
@@ -74,12 +88,6 @@ def _open_threads(chapters):
                     k for k in pending if k == name or state_ledger.same_thread(k, name)
                 ]:
                     pending.pop(key, None)
-            elif value.startswith(_OPENED):
-                hit = next(
-                    (k for k in pending if k == name or state_ledger.same_thread(k, name)),
-                    None,
-                )
-                pending[hit or name] = ch["idx"], event
     return pending
 
 
@@ -309,15 +317,19 @@ _INSTRUCTION = (
 只报有直接证据且必须修改的严重问题，不报文风偏好或猜测。只有两处明示事实正面冲突才报
 （生死、同一时刻的位置、因果倒置、原作关键事实被改写、关系或知情状态的明确矛盾）。
 不要报读者可自然补全的过程细节（如人物如何从侧幕走到观众席、如何先在约定地点等候）、
-天色与灯光随时间的正常变化、未说明具体日期的相对时间（“校庆前那个傍晚”属于正常表述），
-也不要写“需确认”“尚不构成硬冲突”“可能”这类没有直接矛盾的推测；拿不准就不报。
+天色与灯光随时间的正常变化、未说明具体日期的相对时间（“校庆前那个傍晚”属于正常表述）、
+人物性格习惯与当前行为的差异（除非原文明确禁止该行为，例如“不接别人的水”不等于不能共撑一把伞）、
+不同人物各自持有的同类物件之间的状态差异，也不要写“需确认”“尚不构成硬冲突”“可能”这类
+没有直接矛盾的推测；拿不准就不报。
 chapter 为当前章号，quote 为
 本章逐字连续原句；other 为证据章号（0 原作，本章内矛盾用当前章号），evidence 为对应正文
 逐字连续原句，禁止引用章纲、摘要或编造。引文各不超过 120 字。段落号由程序按 quote 定位，无需输出。
 材料可能节选，不能凭节选断言遗漏。需要旧章原句时用 lookup 请求最多两个历史章号，收到 originals 后重新给出完整结果。
 ledger.events 仅记录本章原句可证的关键事件、时间线、因果、人物、信息差、伏笔，沿用历史名称，
 field 为属性，value 为变化后的值，伏笔用「状态」，value 只写「埋下」或「回收」两个词，
-不附加说明，quote 必须逐字可查。
+不附加说明，quote 必须逐字可查。只有作者刻意埋下、后文必须揭晓答案的悬念（如秘密、未解身份、神秘物件）才记为伏笔；
+人物关系、好感、心理活动与情绪变化、习惯、普通道具、日常细节、当场已交代清楚去向的小物件
+绝不记为伏笔，应记为人物关系、人物或普通事件。拿不准时不要记伏笔。
 无问题返回空 issues，仍需提取事件。"""
 )
 

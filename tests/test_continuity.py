@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from novel.continuity import local, review
+from novel.continuity import _INSTRUCTION, _open_threads, local, review
 
 
 def plan(count, words=10):
@@ -198,3 +198,24 @@ def test_long_chapter_segments_overlap_without_duplicate_events():
 
     assert review("", plan(1), [chapter(1, text)], ask) == ([], {"events": [event]})
     assert pieces[0] + "".join(part[300:] for part in pieces[1:]) == text
+
+
+def test_open_thread_only_opens_from_structured_changes_not_ledger_events():
+    ledger_only = chapter(1, "她把蓝信藏好。")
+    ledger_only["ledger"] = {"events": [thread("埋下", "蓝信藏好")]}
+    assert _open_threads([ledger_only]) == {}
+    ch = chapter(1, "她把蓝信藏好。", thread("埋下", "蓝信藏好"))
+    assert "蓝信" in _open_threads([ch])
+    # 审校台账仍可提供回收证据
+    after = chapter(2, "她读完把信收了。")
+    after["ledger"] = {"events": [thread("回收", "她读完把信收了")]}
+    assert _open_threads([ch, after]) == {}
+
+
+def test_instruction_tightens_foreshadow_definition():
+    from novel import ledger as ledger_mod
+
+    assert "人物性格习惯与当前行为的差异" in _INSTRUCTION
+    assert "不同人物各自持有的同类物件之间的状态差异" in _INSTRUCTION
+    assert "只有作者刻意埋下" in _INSTRUCTION
+    assert "伏笔只记作者刻意埋下" in ledger_mod.EXTRACT_RULES
