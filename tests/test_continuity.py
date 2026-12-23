@@ -212,6 +212,18 @@ def test_open_thread_only_opens_from_structured_changes_not_ledger_events():
     assert _open_threads([ch, after]) == {}
 
 
+def test_open_thread_ignores_status_restatement_values():
+    # 「未回收/待回收」是对既有伏笔的状态复述，不是新开启，不应阻断完结终检。
+    for value in ("未回收；仍藏在心里", "未回收：细节待确认", "待回收：稍后揭晓"):
+        restated = chapter(1, "她把蓝信藏好。", thread(value, "蓝信藏好"))
+        assert _open_threads([restated]) == {}
+        assert not [
+            row
+            for row in local(plan(2), [restated, chapter(2, "他读完了蓝信。")], True)
+            if row["kind"] == "伏笔未回收"
+        ]
+
+
 def test_instruction_tightens_foreshadow_definition():
     from novel import ledger as ledger_mod
 
