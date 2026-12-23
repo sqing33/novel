@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -126,12 +128,27 @@ def test_partial_memory_is_saved_but_cannot_be_committed(client):
 
 
 def test_settings(client):
-    out = client.put(
-        "/settings",
-        json={"base_url": "http://192.168.1.100:16487/v1", "key": "dummy"},
-    ).json()
-    assert out["base_url"] == "http://192.168.1.100:16487/v1"
-    assert out["has_key"] and "key" not in out
+    if os.name != "nt":
+        # 非 Windows 不落盘密钥：设置里的新密钥被拒绝，其余设置照常保存与校验。
+        assert (
+            client.put(
+                "/settings",
+                json={"base_url": "http://192.168.1.100:16487/v1", "key": "dummy"},
+            ).status_code
+            == 422
+        )
+        out = client.put(
+            "/settings", json={"base_url": "http://192.168.1.100:16487/v1"}
+        ).json()
+        assert out["base_url"] == "http://192.168.1.100:16487/v1"
+        assert not out["has_key"] and "key" not in out
+    else:
+        out = client.put(
+            "/settings",
+            json={"base_url": "http://192.168.1.100:16487/v1", "key": "dummy"},
+        ).json()
+        assert out["base_url"] == "http://192.168.1.100:16487/v1"
+        assert out["has_key"] and "key" not in out
     assert (
         client.put(
             "/settings", json={"image_url": "http://192.168.1.100:16487/v1"}
@@ -148,11 +165,13 @@ def test_settings(client):
         assert client.put("/settings", json={"base_url": bad}).status_code == 422
     with store.db(False) as c:
         assert "dummy" not in c.execute("SELECT value FROM config").fetchone()[0]
-    assert store.settings()["key"] == "dummy"
+    if os.name == "nt":
+        assert store.settings()["key"] == "dummy"
     assert client.put("/settings", json={"reasoning_effort": "none"}).json()["reasoning_effort"] == "none"
     assert client.put("/settings", json={"reasoning_effort": "max"}).status_code == 422
     assert client.put("/settings", json={"reasoning_effort": ""}).json()["reasoning_effort"] == ""
-    assert client.put("/settings", json={"key": ""}).json()["has_key"]
-    assert not client.put(
-        "/settings", json={"base_url": "https://b.example/v1"}
-    ).json()["has_key"]
+    if os.name == "nt":
+        assert client.put("/settings", json={"key": ""}).json()["has_key"]
+        assert not client.put(
+            "/settings", json={"base_url": "https://b.example/v1"}
+        ).json()["has_key"]
