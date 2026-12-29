@@ -122,7 +122,7 @@ export interface RepairRecord {
 export const states = { running: '进行中', failed: '失败', stopped: '已停止', done: '已完成', interrupted: '已中断' }
 export const statuses = { draft: '草稿', final: '已定稿', stale: '待复核' }
 export interface Run {
-  action?: 'plan' | 'write' | 'finish' | 'audit'
+  action?: 'plan' | 'write' | 'finish' | 'audit' | 'repair' | 'agent'
   count?: number
   id: string
   chapter_id: string
@@ -165,6 +165,10 @@ export interface Expansion {
   model: string
   input_price: number
   output_price: number
+  judge_model: string
+  judge_input_price: number
+  judge_output_price: number
+  agent_auto_apply: number
 }
 export interface Asset {
   id: string
@@ -196,6 +200,13 @@ export interface Settings {
   output_price: number
   image_price: number
   reasoning_effort: string
+  judge_model: string
+  judge_input_price: number
+  judge_output_price: number
+  judge_reasoning_effort: string
+  agent_max_turns: number
+  agent_max_cost: number
+  agent_auto_apply: number
 }
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message) }

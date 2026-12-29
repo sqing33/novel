@@ -362,7 +362,7 @@ def test_repair_stops_at_retry_limit(studio):
 def test_ledger_rules_drive_diagnosis_and_repair_updates_ledger(studio):
     """统一验证：诊断读取账本规则，修复/回滚后账本状态随章节同步更新。"""
     client, model = studio
-    first_body = "两个人相视而笑，确定了关系。\n\n" + "\n\n".join(padding())
+    first_body = "陈屿说，我喜欢你。两个人相视而笑，确定了关系。\n\n" + "\n\n".join(padding())
     quote = "陈屿还没表白，她打算明天鼓起勇气让他说清楚。"
     second_body = quote + "\n\n" + "\n\n".join(padding(start=40))
     book, chapters = make_book(
@@ -379,7 +379,7 @@ def test_ledger_rules_drive_diagnosis_and_repair_updates_ledger(studio):
                     "name": "陈屿",
                     "field": "关系",
                     "value": "与林知夏已确认恋人关系",
-                    "quote": "确定了关系",
+                    "quote": "陈屿说，我喜欢你",
                 }
             ],
         },

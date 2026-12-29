@@ -15,11 +15,11 @@ def make_state():
                     "name": "林知夏",
                     "state": "已与陈屿确认心意",
                     "knowledge": ["知道红绳来历"],
-                    "relationships": [{"with": "陈屿", "status": "已确认恋人关系", "quote": "两个人相视而笑，确定了关系。"}],
+                    "relationships": [{"with": "陈屿", "status": "已确认恋人关系", "quote": "陈屿说，我喜欢你。两个人相视而笑，确定了关系。"}]
                 }
             ],
             "events": [
-                {"summary": "后台表白成功，两人确认关系", "participants": ["林知夏", "陈屿"], "done": True, "quote": "两个人相视而笑，确定了关系。"}
+                {"summary": "后台表白成功，两人确认关系", "participants": ["林知夏", "陈屿"], "done": True, "quote": "陈屿说，我喜欢你。两个人相视而笑，确定了关系。"}
             ],
             "items": [
                 {"kind": "道具", "name": "红绳", "owner": "林知夏", "state": "系在手腕上", "known_by": ["林知夏"], "quote": "她把红绳系在手腕上。"}
@@ -29,12 +29,70 @@ def make_state():
                 {"name": "红绳来历", "detail": "林知夏在排练室听见方萌提起红绳", "known_by": ["林知夏"], "quote": "她听见方萌说红绳是旧物。"}
             ],
             "do_not_repeat": [
-                {"kind": "已完成进度", "summary": "后台表白已完成", "quote": "两个人相视而笑，确定了关系。"}
+                {"kind": "已完成进度", "summary": "后台表白已完成", "quote": "陈屿说，我喜欢你。两个人相视而笑，确定了关系。"}
             ],
         },
-        "第二天傍晚，后台的灯还亮着。两个人相视而笑，确定了关系。她把红绳系在手腕上。她听见方萌说红绳是旧物。",
+        "第二天傍晚，后台的灯还亮着。陈屿说，我喜欢你。两个人相视而笑，确定了关系。她把红绳系在手腕上。她听见方萌说红绳是旧物。",
     )
-    return ledger.merge(state, d1, chapter=10, rev=1, title="第十章", summary="表白", content="第二天傍晚，后台的灯还亮着。两个人相视而笑，确定了关系。她把红绳系在手腕上。她听见方萌说红绳是旧物。")
+    return ledger.merge(state, d1, chapter=10, rev=1, title="第十章", summary="表白", content="第二天傍晚，后台的灯还亮着。陈屿说，我喜欢你。两个人相视而笑，确定了关系。她把红绳系在手腕上。她听见方萌说红绳是旧物。")
+
+
+def test_progress_without_direct_quote_is_not_hard_evidence():
+    """把「想说还没说」概括成「已表白」的账本条目只能作待确认，不触发进度倒回。"""
+    content = "他停了停，说本来想等期末再说，但好像等不及了。"
+    delta = ledger.normalize_delta(
+        {
+            "relationships": [{"source": "陈屿", "target": "林知夏", "status": "已表白", "quote": content}],
+            "events": [{"summary": "陈屿已当面向林知夏表白", "done": True, "quote": content}],
+            "do_not_repeat": [{"kind": "已完成进度", "summary": "表白已完成", "quote": content}],
+        },
+        content,
+    )
+    state = ledger.merge(ledger.empty("b"), delta, chapter=333, content=content)
+    assert state["relationships"][0]["unconfirmed"]
+    assert state["events"][0]["unconfirmed"]
+    assert state["forbidden"][0]["unconfirmed"]
+    assert ledger.check_conflicts(state, ledger.empty_delta(), {"idx": 390, "content": "陈屿说，我喜欢你。"}) == []
+    assert "待确认" in ledger.render(state)
+
+    direct = "陈屿说，我喜欢你。"
+    proven = ledger.merge(
+        ledger.empty("b"),
+        ledger.normalize_delta(
+            {"relationships": [{"source": "陈屿", "target": "林知夏", "status": "已表白", "quote": direct}]},
+            direct,
+        ),
+        chapter=390,
+        content=direct,
+    )
+    assert not proven["relationships"][0]["unconfirmed"]
+    issues = ledger.check_conflicts(proven, ledger.empty_delta(), {"idx": 391, "content": "林知夏想，陈屿还没表白。"})
+    assert [x["kind"] for x in issues] == ["进度倒回"]
+
+
+def test_render_keeps_recent_and_focus_threads_within_limit():
+    state = ledger.empty("b")
+    for i in range(1, 61):
+        body = f"第{i}章埋下线索{i:02d}。第{i}章发生事件{i:02d}。"
+        state = ledger.merge(
+            state,
+            ledger.normalize_delta(
+                {
+                    "threads_opened": [
+                        {"name": f"线索{i:02d}", "detail": "谁在何时听见什么" * 6, "known_by": ["甲"], "quote": f"第{i}章埋下线索{i:02d}"}
+                    ],
+                    "events": [{"summary": f"事件{i:02d}", "done": True, "quote": f"第{i}章发生事件{i:02d}"}],
+                },
+                body,
+            ),
+            chapter=i,
+            content=body,
+        )
+    text = ledger.render(state, focus="线索05", limit=3000)
+    assert len(text) <= 3000
+    # 章纲点名的旧伏笔与最近几章必须留下，最旧的记录先被裁掉。
+    assert "线索05" in text and "线索60" in text and "线索59" in text
+    assert "线索01" not in text and "未列出" in text
 
 
 def test_ledger_structure_render_and_invalid_quotes():

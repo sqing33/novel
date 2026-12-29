@@ -128,6 +128,17 @@ DEFAULTS = {
     "output_price": 0.0,
     "image_price": 0.0,
     "reasoning_effort": "",
+    # 裁决模型：规划去重、账本抽取、审校与 agent 取证用；留空则沿用写作模型。
+    "judge_model": "",
+    "judge_input_price": 0.0,
+    "judge_output_price": 0.0,
+    # 裁决模型的推理强度与写作模型分开配置：要求自适应思考的模型会拒绝 none，
+    # 而默认思考可能把长度上限全部吃掉，导致返回空内容。
+    "judge_reasoning_effort": "low",
+    # agent 取证：单章最多轮数、单章费用上限、是否自动应用校验过的最小改写。
+    "agent_max_turns": 6,
+    "agent_max_cost": 0.5,
+    "agent_auto_apply": 1,
 }
 
 

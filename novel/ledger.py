@@ -153,6 +153,25 @@ _REGRESS = (
 _FIRST_TIME = re.compile(r"第一次|头一回|初次")
 _SENT = re.compile(r"[^。！？!?\n]+[。！？!?]?")
 
+# 进度断言必须有直接原句支撑：状态/摘要宣称表白、确认关系这类不可逆进度时，
+# 引文要含当事人说出口的原句或明确的表白/确认动作；「本来想等期末再说」这类
+# 未兑现的铺垫不算。缺少支撑的条目只作「待确认」，不作为进度倒回的硬证据。
+_PROGRESS_CLAIM = ("表白", "告白", "确认关系", "在一起", "心意已明", "互相喜欢", "恋人", "情侣")
+_DIRECT_STATEMENT = re.compile(
+    r"(?:说|问|答|喊|叫|低声|轻声|开口|告诉|承认|表白|告白|回应|回答|写道|发来|消息)"
+    r"[^。！？\n]{0,24}(?:喜欢|爱|在一起|心意)"
+    r"|(?:我|你|他|她)(?:真的|一直|终于|其实|是)?(?:喜欢|爱)(?:你|她|他|我)"
+    r"|(?:表白|告白)(?:了|成功|过|完)"
+    r"|(?:做我|成为)(?:的)?(?:女朋友|男朋友|恋人|对象)"
+)
+
+
+def _unsupported(summary, quote):
+    """进度断言缺少直接原句支撑时返回 True（只读判断，不改动入参）。"""
+    if not summary or not any(key in summary for key in _PROGRESS_CLAIM):
+        return False
+    return not _DIRECT_STATEMENT.search(quote or "")
+
 
 def _s(value, limit=2000):
     return value.strip()[:limit] if isinstance(value, str) else ""
@@ -684,6 +703,7 @@ def _apply(state, delta, chapter, rev=0, title="", summary="", updated="", conte
             "status": status,
             "since_chapter": chapter,
             "quote": rel.get("quote", ""),
+            "unconfirmed": _is_confirmed(status) and not _DIRECT_STATEMENT.search(rel.get("quote", "") or ""),
         }
         for i, old in enumerate(state["relationships"]):
             if old.get("source") == source and old.get("target") == target:
@@ -706,6 +726,7 @@ def _apply(state, delta, chapter, rev=0, title="", summary="", updated="", conte
             "participants": item.get("participants", []),
             "done": bool(item.get("done", True)),
             "quote": item.get("quote", ""),
+            "unconfirmed": bool(item.get("done", True)) and _unsupported(summary_text, item.get("quote", "")),
         })
         if len(state["events"]) > 600:
             del state["events"][:-600]
@@ -808,6 +829,7 @@ def _apply(state, delta, chapter, rev=0, title="", summary="", updated="", conte
                 "chapter": chapter,
                 "summary": summary_text,
                 "quote": item.get("quote", ""),
+                "unconfirmed": item.get("kind") == "已完成进度" and _unsupported(summary_text, item.get("quote", "")),
             })
             if len(state["forbidden"]) > 300:
                 del state["forbidden"][:-300]
@@ -1032,9 +1054,15 @@ def canonical_kind(kind, message=""):
 
 
 def render(state, focus="", limit=4200):
-    """把账本渲染成生成/审校提示词可直接注入的文本；确保时间线、进度与未回收伏笔不被截掉。"""
+    """把账本渲染成生成/审校提示词可直接注入的文本。
+
+    每节按「新近/重要优先」排序：超出 limit 时先按权重把各节裁到预算，再从各节尾部
+    （最旧、最不重要）继续裁。时间线锚点、受保护的新近条目与 focus 命中的伏笔不会被裁掉；
+    引文不足以支撑的进度断言单独标为「待确认」，不与既成事实混在一起。
+    """
     if not state or not state.get("through_chapter"):
         return ""
+    focus = focus or ""
     head = [f"【故事状态账本 · 已发生事实（截至第{state['through_chapter']}章）】"]
     tl = state.get("timeline") or {}
     if tl.get("story_day"):
@@ -1051,38 +1079,61 @@ def render(state, focus="", limit=4200):
     head.append("时间指代规则：以当前故事日为锚点；「第二天/次日/翌日/隔天」=故事日+1，「当天/同晚」=不变，「N天后」=+N；禁止无过渡倒回更早日期。")
 
     rels = state.get("relationships") or []
-    confirmed = [r for r in rels if _is_confirmed(r.get("status", ""))]
-    others = [r for r in rels if not _is_confirmed(r.get("status", ""))]
-    rel_lines = [
-        f"- {r['source']} → {r['target']}：{r['status']}（第{r.get('since_chapter')}章）「{(r.get('quote') or '')[:70]}」"
-        for r in (confirmed + others)[-16:]
-    ]
-    chars = list((state.get("characters") or {}).items())[-8:]
-    char_lines = []
-    for name, char in chars:
+    confirmed = [r for r in rels if _is_confirmed(r.get("status", "")) and not r.get("unconfirmed")]
+    pending = [r for r in rels if r.get("unconfirmed")]
+    others = [r for r in rels if not _is_confirmed(r.get("status", "")) and not r.get("unconfirmed")]
+    rel_rows = []
+    for group, protect in ((confirmed, 4), (others, 2), (pending, 0)):
+        for i, r in enumerate(reversed(group[-16:])):
+            mark = "（待确认，引文不足以支撑）" if r.get("unconfirmed") else ""
+            rel_rows.append(
+                (
+                    f"- {r['source']} → {r['target']}：{mark}{r['status']}（第{r.get('since_chapter')}章）「{(r.get('quote') or '')[:70]}」",
+                    i < protect,
+                )
+            )
+    char_rows = []
+    for name, char in reversed(list((state.get("characters") or {}).items())[-8:]):
         if char.get("state"):
-            char_lines.append(f"- {name}：{char['state'][:160]}")
+            char_rows.append((f"- {name}：{char['state'][:160]}", True))
         knowledge = char.get("knowledge") or []
         if knowledge:
-            char_lines.append(f"  知情/看过：{'；'.join(k[:90] for k in knowledge[-4:])}")
+            char_rows.append((f"  知情/看过：{'；'.join(k[:90] for k in knowledge[-4:])}", True))
 
     events = state.get("events") or []
-    milestone = [e for e in events if any(k in e.get("summary", "") for k in ("表白", "告白", "确认", "在一起", "演出", "结束", "完成"))]
-    event_rows = (milestone[-8:] + [e for e in events[-16:] if e not in milestone[-8:]])
-    event_lines = [
-        f"- 第{e['chapter']}章：{e['summary']}（已完成）「{(e.get('quote') or '')[:50]}」"
-        for e in event_rows
-    ] or ["- （账本暂无结构化事件；以历章摘要与前章结尾为准，已发生的事不得重写为未发生）"]
+    milestone = [
+        e
+        for e in events
+        if not e.get("unconfirmed")
+        and any(k in e.get("summary", "") for k in ("表白", "告白", "确认", "在一起", "演出", "结束", "完成"))
+    ]
+    doubtful = [e for e in events if e.get("unconfirmed")]
+    recent = [e for e in events if e not in milestone and e not in doubtful]
+    event_rows = [
+        (f"- 第{e['chapter']}章：{e['summary']}（已完成）「{(e.get('quote') or '')[:50]}」", i < 4)
+        for i, e in enumerate(reversed(milestone[-8:]))
+    ]
+    event_rows += [
+        (f"- 第{e['chapter']}章：{e['summary']}（已完成）「{(e.get('quote') or '')[:50]}」", False)
+        for e in reversed(recent[-10:])
+    ]
+    event_rows += [
+        (f"- （待确认，引文不足以支撑）第{e['chapter']}章：{e['summary']}「{(e.get('quote') or '')[:50]}」", False)
+        for e in reversed(doubtful[-6:])
+    ]
+    if not event_rows:
+        event_rows = [("- （账本暂无结构化事件；以历章摘要与前章结尾为准，已发生的事不得重写为未发生）", True)]
 
     forbidden = state.get("forbidden") or []
-    forbidden_lines = [
-        f"- [{f.get('kind', '已用桥段')}] {f['summary']}（第{f.get('chapter')}章）"
-        for f in forbidden[-16:]
-    ]
+    forbidden_rows = []
+    for i, f in enumerate(reversed(forbidden[-16:])):
+        mark = "（待确认）" if f.get("unconfirmed") else ""
+        forbidden_rows.append(
+            (f"- [{f.get('kind', '已用桥段')}] {mark}{f['summary']}（第{f.get('chapter')}章）", i < 4 and not f.get("unconfirmed"))
+        )
 
-    items = state.get("items") or []
-    item_lines = []
-    for item in items[-14:]:
+    item_rows = []
+    for i, item in enumerate(reversed((state.get("items") or [])[-14:])):
         bits = [f"{item.get('kind', '道具')}「{item['name']}」"]
         if item.get("owner"):
             bits.append(f"归属:{item['owner']}")
@@ -1092,14 +1143,16 @@ def render(state, focus="", limit=4200):
             bits.append(f"状态:{item['state'][:90]}")
         if item.get("known_by"):
             bits.append("已知情:" + "、".join(item["known_by"]))
-        item_lines.append(f"- 第{item.get('chapter')}章 · " + "；".join(bits) + f" 「{(item.get('quote') or '')[:50]}」")
+        item_rows.append(
+            (f"- 第{item.get('chapter')}章 · " + "；".join(bits) + f" 「{(item.get('quote') or '')[:50]}」", i < 3)
+        )
 
     threads = state.get("threads") or []
     open_threads = [t for t in threads if t.get("status") != "resolved"]
     resolved_threads = [t for t in threads if t.get("status") == "resolved"]
-    open_threads.sort(key=lambda t: (-(1 if focus and t.get("name", "") in focus else 0), -int(t.get("last_chapter", 0))))
-    thread_lines = []
-    for t in open_threads:
+    open_threads.sort(key=lambda t: (0 if t.get("name", "") and t["name"] in focus else 1, -int(t.get("last_chapter", 0))))
+    thread_rows = []
+    for i, t in enumerate(open_threads):
         facts = t.get("facts") or []
         latest = facts[-1] if facts else {"chapter": t.get("opened_chapter"), "who": "", "what": t.get("detail", "")}
         line = f"- [{t.get('id')}] 「{t['name']}」（自第{t.get('opened_chapter')}章，未回收，最近第{t.get('last_chapter')}章）"
@@ -1109,59 +1162,64 @@ def render(state, focus="", limit=4200):
             line += f"｜已知情：{'、'.join(t['known_by'])}"
         if latest.get("what"):
             line += f"｜最近进展：第{latest.get('chapter')}章{(' ' + latest['who']) if latest.get('who') else ''}：{latest['what'][:120]}"
-        thread_lines.append(line)
-    if not thread_lines:
-        thread_lines = ["- （暂无未回收伏笔）"]
+        hit = bool(t.get("name")) and t["name"] in focus
+        thread_rows.append((line, hit or i < 6))
+    if not thread_rows:
+        thread_rows = [("- （暂无未回收伏笔）", True)]
     if resolved_threads:
-        thread_lines.append("已回收：" + "；".join(f"「{t['name']}」(第{t.get('last_chapter')}章)" for t in resolved_threads[-8:]))
+        thread_rows.append(("已回收：" + "；".join(f"「{t['name']}」(第{t.get('last_chapter')}章)" for t in resolved_threads[-8:]), False))
 
+    # (标题, 行, 权重, 最少保留行数)；行序为重要/新近优先，超预算从尾部裁。
     sections = [
-        ("二、人物关系与知情状态（以下已是既成事实，禁止写回未发生/未确认）", rel_lines, char_lines),
-        ("三、已完成的重大事件与进度（禁止倒回、禁止重演）", event_lines, []),
-        ("四、禁止重复的桥段、动作与已完成进度（硬约束）", forbidden_lines, []),
-        ("五、关键道具与线索（位置/归属/知情者）", item_lines, []),
-        ("六、未回收伏笔与信息链（必须沿用，不得每章重新猜；谁在何时听见/看见什么以此为准）", thread_lines, []),
+        ("二、人物关系与知情状态（以下已是既成事实，禁止写回未发生/未确认）", rel_rows + char_rows, 22, 3),
+        ("三、已完成的重大事件与进度（禁止倒回、禁止重演）", event_rows, 20, 2),
+        ("四、禁止重复的桥段、动作与已完成进度（硬约束）", forbidden_rows, 14, 2),
+        ("五、关键道具与线索（位置/归属/知情者）", item_rows, 12, 1),
+        ("六、未回收伏笔与信息链（必须沿用，不得每章重新猜；谁在何时听见/看见什么以此为准）", thread_rows, 32, 3),
     ]
-
-    def size():
-        total = sum(len(x) + 1 for x in head)
-        for title, lines, extra in sections:
-            total += len(title) + 1
-            total += sum(len(x) + 1 for x in lines)
-            total += sum(len(x) + 1 for x in extra)
-        return total
-
-    # 先裁掉明细类尾部，保留时间线、关系、事件、禁止项与未回收伏笔
-    trims = [(4, 1, 1), (3, 1, 0), (0, 2, 0), (0, 1, 0), (1, 0, 0), (2, 0, 0)]
-    while size() > limit:
-        changed = False
-        for si, li, ei in trims:
-            title, lines, extra = sections[si]
-            if ei and len(extra) > 1:
-                extra.pop(0)
-                changed = True
-            elif lines and len(lines) > 1:
-                lines.pop(0)
-                changed = True
-            if size() <= limit:
+    overhead = sum(len(x) + 1 for x in head) + sum(len(title) + 1 for title, _, _, _ in sections)
+    room = max(0, limit - overhead)
+    weight = sum(w for _, _, w, _ in sections)
+    kept = []
+    for title, rows, w, minimum in sections:
+        budget = room * w // weight
+        size = count = 0
+        for text, _ in rows:
+            if count >= minimum and size + len(text) + 1 > budget:
                 break
-        if not changed:
+            size += len(text) + 1
+            count += 1
+        kept.append([title, rows[:count], len(rows) - count, minimum])
+
+    def note(dropped):
+        return f"（本节另有 {dropped} 条较早记录未列出）" if dropped else ""
+
+    def total():
+        return overhead + sum(len(t) + 1 for _, rows, _, _ in kept for t, _ in rows) + sum(
+            len(note(dropped)) + 1 for _, _, dropped, _ in kept if dropped
+        )
+
+    while total() > limit:
+        candidates = [k for k in kept if len(k[1]) > k[3] and k[1] and not k[1][-1][1]]
+        if not candidates:
+            candidates = [k for k in kept if len(k[1]) > 1 and k[1] and not k[1][-1][1]]
+        if not candidates:
             break
+        victim = max(candidates, key=lambda k: len(k[1]))
+        victim[1].pop()
+        victim[2] += 1
+
     out = list(head)
-    for title, lines, extra in sections:
+    for title, rows, dropped, _ in kept:
         out.append(title)
-        out.extend(lines)
-        out.extend(extra)
+        out.extend(text for text, _ in rows)
+        if dropped:
+            out.append(note(dropped))
     text = "\n".join(out)
     if len(text) > limit:
-        # 极端情况下先保留头部与未回收伏笔
-        thread_title, thread_lines, _ = sections[-1]
-        tail = thread_title + "\n" + "\n".join(thread_lines)
-        keep = max(200, limit - len(tail) - 2)
-        text = "\n".join(out)[:keep] + "\n" + tail
-        if len(text) > limit:
-            text = text[: max(100, limit - 20)] + "\n……（已截断）"
+        text = text[: max(100, limit - 20)] + "\n……（已截断）"
     return text
+
 
 def check_conflicts(prev_state, delta, ch):
     """按账本检出确定性四类冲突：进度倒回/时间指代错乱/伏笔链断裂（重复桥段见 continuity.local）。"""
@@ -1171,9 +1229,9 @@ def check_conflicts(prev_state, delta, ch):
     delta = delta if isinstance(delta, dict) else empty_delta()
     prev_state = prev_state if isinstance(prev_state, dict) else empty()
 
-    confirmed = [r for r in prev_state.get("relationships", []) if _is_confirmed(r.get("status", ""))]
-    progress = [f for f in prev_state.get("forbidden", []) if f.get("kind") == "已完成进度"]
-    milestones = [e for e in prev_state.get("events", []) if any(k in e.get("summary", "") for k in ("表白", "告白", "确认", "在一起"))]
+    confirmed = [r for r in prev_state.get("relationships", []) if _is_confirmed(r.get("status", "")) and not r.get("unconfirmed")]
+    progress = [f for f in prev_state.get("forbidden", []) if f.get("kind") == "已完成进度" and not f.get("unconfirmed")]
+    milestones = [e for e in prev_state.get("events", []) if not e.get("unconfirmed") and any(k in e.get("summary", "") for k in ("表白", "告白", "确认", "在一起"))]
     if confirmed or progress or milestones:
         for pattern in _REGRESS:
             match = None

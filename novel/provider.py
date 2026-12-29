@@ -320,8 +320,11 @@ def completion(settings, messages, cancelled, usage, emit, *, metered=False):
             ):
                 raise ValueError("模型响应缺少有效的 choices")
             choice = choices[0]
-            if choice.get("finish_reason") not in (None, "stop"):
-                raise ValueError("模型未正常完成输出，请检查长度限制或内容限制")
+            reason = choice.get("finish_reason")
+            if reason not in (None, "stop"):
+                raise ValueError(
+                    f"模型未正常完成输出（finish_reason={reason}），请检查长度限制或内容限制"
+                )
             message = choice.get("delta", choice.get("message", {}))
             if not isinstance(message, dict) or message.get("refusal"):
                 raise ValueError("模型返回的消息格式无效")
@@ -349,3 +352,75 @@ def completion(settings, messages, cancelled, usage, emit, *, metered=False):
                 usage(counts["prompt_tokens"], counts["completion_tokens"], estimated)
             else:
                 usage(counts["prompt_tokens"], counts["completion_tokens"])
+
+
+def chat(settings, messages, tools, cancelled, usage):
+    """非流式 tool calling 单轮调用，返回 assistant 消息（含 tool_calls）。
+
+    工具取证需要完整的 assistant 消息与结构化 tool_calls，流式分片只会把 JSON 拆碎，
+    所以这里单独走一次非流式请求；用量缺失时按估算结算，与 completion 一致。
+    """
+    _check(cancelled)
+    if not all(
+        isinstance(settings.get(k), str) and settings[k].strip()
+        for k in ("base_url", "model")
+    ):
+        raise ValueError("请配置模型服务地址和模型名称")
+    url = settings["base_url"].strip().rstrip("/") + "/chat/completions"
+    key = from_env("key") or (settings.get("key") or "").strip()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    payload = {
+        "model": settings["model"],
+        "messages": messages,
+        "tools": tools,
+        "tool_choice": "auto",
+        "stream": False,
+    }
+    for name in ("max_tokens", "reasoning_effort", "temperature"):
+        value = settings.get(name)
+        if value is not None and value != "":
+            payload[name] = value
+    try:
+        with httpx.Client(
+            timeout=httpx.Timeout(120, connect=10),
+            follow_redirects=False,
+            trust_env=not url.startswith(
+                ("http://127.0.0.1:", "http://localhost:", "http://[::1]:")
+            ),
+        ) as client:
+            response = client.post(url, headers=headers, json=payload)
+            _check(cancelled)
+            if not response.is_success:
+                raise ValueError(f"模型服务请求失败（HTTP {response.status_code}）")
+            frame = _parse(response.text)
+    except httpx.TimeoutException:
+        _check(cancelled)
+        raise ValueError("模型服务请求超时，请稍后重试") from None
+    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError):
+        _check(cancelled)
+        raise ValueError("无法连接模型服务或连接中断，请检查服务地址和网络") from None
+    if frame.get("error"):
+        raise ValueError("模型服务返回错误，请检查服务配置和用量限制")
+    choices = frame.get("choices")
+    if (
+        not isinstance(choices, list)
+        or not choices
+        or not isinstance(choices[0], dict)
+    ):
+        raise ValueError("模型响应缺少有效的 choices")
+    choice = choices[0]
+    if choice.get("finish_reason") not in ("stop", "tool_calls", "length"):
+        raise ValueError("模型未正常完成输出，请检查长度限制或内容限制")
+    message = choice.get("message")
+    if not isinstance(message, dict) or message.get("refusal"):
+        raise ValueError("模型返回的消息格式无效")
+    raw = frame.get("usage") if isinstance(frame.get("usage"), dict) else {}
+    prompt, output = raw.get("prompt_tokens"), raw.get("completion_tokens")
+    estimated = not (type(prompt) is int and type(output) is int)
+    if type(prompt) is not int:
+        prompt = sum(_estimate(str(m.get("content") or "")) for m in messages)
+    if type(output) is not int:
+        output = _estimate(json.dumps(message, ensure_ascii=False))
+    usage(prompt, output, estimated)
+    _check(cancelled)
+    return message

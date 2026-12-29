@@ -6,7 +6,7 @@ import { Facts, VolumePlan } from './ExpansionPlan'
 import type { useStudio } from './useStudio'
 
 const tabs = { home: '扩写进度', source: '短篇原作', facts: '原作事实', outline: '总纲与结局', volumes: '卷弧与章纲', issues: '审校证据' }
-const actions = { plan: '提取事实并规划', write: '撰写并审校一批', finish: '一键写至结尾', audit: '全书复审与验收' }
+const actions = { plan: '提取事实并规划', write: '撰写并审校一批', finish: '一键写至结尾', audit: '全书复审与验收', repair: '自动修订', agent: 'Agent 取证复核' }
 type Action = keyof typeof actions
 type Tab = keyof typeof tabs
 const fmt = (value: number) => value.toLocaleString('zh-CN')
@@ -126,7 +126,7 @@ export function ExpansionPanel({ desk }: { desk: ReturnType<typeof useStudio> })
     if (!task.working && (!draft || confirm('规划有未保存的修改，确认舍弃并关闭？'))) desk.expand(false)
   }
   if (!info) return <Modal title="扩写与审校" close={close}><div className="row"><Spinner/>{network || '正在读取扩写详情…'}</div></Modal>
-  const { model, base_url, input_price, output_price, usage, revision, run, confirmed, complete, final, total, reserved } = info
+  const { model, base_url, input_price, output_price, judge_model, judge_input_price, judge_output_price, usage, revision, run, confirmed, complete, final, total, reserved } = info
   const previous = run?.action
   const live = run?.status === 'running'
   const retry = run && !live && run.status !== 'done'
@@ -135,6 +135,7 @@ export function ExpansionPanel({ desk }: { desk: ReturnType<typeof useStudio> })
   const busy = task.working || pending
   const locked = confirmed || busy || live
   const validPrice = !!model.trim() && !!base_url.trim() && input_price > 0 && output_price > 0
+    && (!judge_model.trim() || (judge_input_price > 0 && judge_output_price > 0))
   const validLimit = Number.isFinite(limit) && limit > usage.cost + info.reserved
   const validCount = Number.isInteger(count) && count >= 1 && count <= 100
   const jump = confirmed && !busy && !live ? (idx: number) => void task.run(() => desk.syncExpansion(idx)) : undefined
@@ -153,15 +154,21 @@ export function ExpansionPanel({ desk }: { desk: ReturnType<typeof useStudio> })
     const label = action === 'plan' && plan ? '重新提取并替换现有规划' : actions[action]
     const scope = action === 'finish' ? '每批 ' + count + ' 章，批间自动继续，写至结尾后自动复审。'
       : action === 'write' ? '本次最多 ' + count + ' 章，已有正文先复审。' : ''
+    const judge = judge_model.trim()
+      ? ['裁决模型 ' + judge_model + '（规划去重与 Agent 取证）',
+        '裁决模型每百万 tokens 输入 ' + judge_input_price + '，输出 ' + judge_output_price + '。'].join('\n')
+      : '裁决模型未配置，规划去重与 Agent 取证沿用写作模型。'
     if (!confirm([label + '？' + scope,
       '将按任务需要向当前写作模型发送原作、规划、章节正文与记忆等内容。',
       '模型 ' + model, '外发地址 ' + base_url,
       '每百万 tokens 输入 ' + input_price + '，输出 ' + output_price + '。',
+      judge,
       '本书已用 ' + amount(usage.cost) + '，待核账预留 ' + amount(reserved) + '，累计金额上限 ' + limit + '。',
       '同意外发并承担模型调用费用？'].join('\n'))) return
     void task.run(async () => {
       const started = await api<Run>(path + '/run', 'POST', {
         revision, action, count: batching ? count : 10, limit, consent: true, model, base_url, input_price, output_price,
+        judge_model, judge_input_price, judge_output_price,
       })
       pause(false)
       setInfo(old => old && { ...old, run: started, limit })
@@ -207,6 +214,7 @@ export function ExpansionPanel({ desk }: { desk: ReturnType<typeof useStudio> })
       <div><strong>{model || '未设置模型'}</strong><p>外发地址 {base_url || '未设置'}</p></div>
       <div className="between wrap-row"><small>每百万 tokens · 输入 {input_price} / 输出 {output_price}</small>
         <small>本书用量 · 输入 {fmt(usage.input)} / 输出 {fmt(usage.output)} tokens</small></div>
+      {judge_model.trim() && <div><strong>裁决模型 {judge_model}</strong><p>规划去重与 Agent 取证 · 每百万 tokens 输入 {judge_input_price} / 输出 {judge_output_price}</p></div>}
       {!validPrice && <div className="warning">请在模型设置中填写写作模型与接口地址，输入、输出单价都需大于 0。</div>}
       {!live && !complete && <>
         <div className="pair">
@@ -221,6 +229,7 @@ export function ExpansionPanel({ desk }: { desk: ReturnType<typeof useStudio> })
             {(final < total || (retry && previous === 'write')) && launch('write')}
             {(final < total || (retry && (!previous || previous === 'finish'))) && launch('finish')}
             {final === total && launch('audit')}
+            {info.issues.length > 0 && launch('agent')}
           </>}
         </div>
       </>}

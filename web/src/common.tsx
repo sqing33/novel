@@ -90,7 +90,13 @@ export function SettingsForm({ close }: { close: () => void }) {
       if (!data.key) delete data.key
       if (!data.image_key) delete data.image_key
       if ((data.clear_key && data.key) || (data.clear_image_key && data.image_key)) throw new Error('清除密钥时请留空对应的密钥输入框。')
-      await api('/settings', 'PUT', { ...data, clear_key: !!data.clear_key, clear_image_key: !!data.clear_image_key, input_price: Number(data.input_price), output_price: Number(data.output_price), image_price: Number(data.image_price) })
+      await api('/settings', 'PUT', {
+        ...data, clear_key: !!data.clear_key, clear_image_key: !!data.clear_image_key,
+        input_price: Number(data.input_price), output_price: Number(data.output_price), image_price: Number(data.image_price),
+        judge_input_price: Number(data.judge_input_price || 0), judge_output_price: Number(data.judge_output_price || 0),
+        agent_max_turns: Number(data.agent_max_turns || 8), agent_max_cost: Number(data.agent_max_cost || 0),
+        agent_auto_apply: data.agent_auto_apply ? 1 : 0,
+      })
       close()
     })
   }
@@ -119,6 +125,22 @@ export function SettingsForm({ close }: { close: () => void }) {
         <label>输出 / 百万 tokens<input name="output_price" type="number" min="0" step="any" required defaultValue={settings.output_price}/></label>
       </div>
       <label>每张图片<input name="image_price" type="number" min="0" step="any" required defaultValue={settings.image_price}/></label>
+      <h3>裁决模型（可选）</h3>
+      <p>规划去重与 Agent 取证使用的更强模型；留空则沿用写作模型。账本抽取与审校始终用写作模型。</p>
+      <label>模型名称<input name="judge_model" placeholder="留空则沿用写作模型" defaultValue={settings.judge_model}/></label>
+      <label>推理强度<select name="judge_reasoning_effort" defaultValue={settings.judge_reasoning_effort || 'low'}>
+        <option value="">服务端默认</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option>
+      </select></label>
+      <div className="pair">
+        <label>输入 / 百万 tokens<input name="judge_input_price" type="number" min="0" step="any" defaultValue={settings.judge_input_price}/></label>
+        <label>输出 / 百万 tokens<input name="judge_output_price" type="number" min="0" step="any" defaultValue={settings.judge_output_price}/></label>
+      </div>
+      <h3>Agent 取证</h3>
+      <div className="pair">
+        <label>单章最多轮数<input name="agent_max_turns" type="number" min="1" max="20" step="1" defaultValue={settings.agent_max_turns}/></label>
+        <label>单章费用上限<input name="agent_max_cost" type="number" min="0" step="any" defaultValue={settings.agent_max_cost}/></label>
+      </div>
+      <label className="check"><input type="checkbox" name="agent_auto_apply" value="1" defaultChecked={!!settings.agent_auto_apply}/>自动应用通过逐字校验的最小改写</label>
       {task.status}<div className="actions"><Submit busy={task.working} label="保存设置"/></div>
     </form> : <>{task.status}{task.working ? <Spinner/> : <button onClick={load}>重新加载</button>}</>}
   </Modal>

@@ -2,12 +2,15 @@
 
 import json
 
-from . import continuity, jobs, ledger, provider, repair, store
+from . import agent, continuity, jobs, ledger, provider, repair, store
 from . import manuscript as ms
-from .store import db, dump, now, one
+from .store import db, dump, now, one, read_settings
 
 # 每章最多自动修订轮数（每轮重新审校）；超过后保留冲突证据并停下等待人工处理。
 MAX_REPAIR = 3
+
+# 同一章累计这么多次定稿级审校未通过后，不再盲目重写，改为升级取证。
+MAX_FAILED_REVIEWS = 2
 
 # 一次「总字数补写」最多尝试的轮数；连续多轮字数未增即提前停，避免无界烧预算。
 MAX_TOTAL_WORD_ROUNDS = 30
@@ -121,6 +124,131 @@ def extract_chapter(meter, ch):
         return saved
 
 
+def _stuck(bid, idx, issues):
+    """该章是否该升级取证：反复未通过，且卡住的是需要判断的硬冲突。
+
+    篇幅、缺章这类确定性问题的修法是扩写或补章，不是取证；只有四类硬冲突才值得让 agent 回查原句。
+    """
+    if not any(x.get("kind") in ledger.CONFLICT_KINDS for x in issues):
+        return False
+    with db(False) as c:
+        failed = c.execute(
+            """SELECT count(*) FROM expansion_reviews r JOIN chapters ch ON ch.id=r.chapter_id
+               WHERE ch.book_id=? AND ch.idx=? AND r.issues!='[]' AND r.stage IN ('review','audit')""",
+            (bid, idx),
+        ).fetchone()[0]
+    return failed >= MAX_FAILED_REVIEWS
+
+
+def _deterministic(bid, plan, prefix):
+    """不调用模型的确定性检查：本地规则、账本四类冲突与正文校验。"""
+    ch = prefix[-1]
+    with db(False) as c:
+        state = ledger.load(c, bid, through=ch["idx"] - 1)
+        delta = ledger.get_delta(c, one(c, "chapters", ch["id"]))
+        errors = ms.check(c, ch)["errors"]
+    issues = continuity.local(plan, prefix, False)
+    issues.extend(ledger.check_conflicts(state, delta, ch))
+    issues.extend(
+        continuity._issue("正文或记忆", e, ch["idx"], ch["content"][:60], paragraph=1)
+        for e in errors
+    )
+    return issues
+
+
+def _record_agent(meter, ch, result):
+    """把取证结论写成审校证据（stage=agent），不改写正文。"""
+    with db() as c:
+        jobs.active(c, meter.rid)
+        c.execute(
+            """INSERT INTO expansion_reviews(chapter_id,rev,stage,ledger,issues,created,run_id)
+               VALUES(?,?,?,?,?,?,?)""",
+            (
+                ch["id"],
+                ch["rev"],
+                "agent",
+                dump(
+                    {
+                        k: result[k]
+                        for k in (
+                            "verdict",
+                            "edits",
+                            "ledger_corrections",
+                            "summary",
+                            "turns",
+                            "cost",
+                            "tools",
+                            "dropped",
+                        )
+                    }
+                ),
+                dump(result["issues"]),
+                now(),
+                meter.rid,
+            ),
+        )
+
+
+def _escalate(meter, ch, issues):
+    """卡住章升级取证：agent 只读取证，逐字校验后记录证据。
+
+    只有 agent 自己也确认存在可核验冲突、且设置允许自动应用时，才把最小改写落回正文，
+    返回改写并重新提取后的章；否则返回 None，由调用方停下并保留证据。
+    """
+    with db(False) as c:
+        auto = bool(read_settings(c).get("agent_auto_apply", 1))
+    result = agent.investigate(
+        meter, ch["idx"], issues, goal=f"第 {ch['idx']} 章反复未通过审校"
+    )
+    _record_agent(meter, ch, result)
+    if not (auto and result["verdict"] == "conflict" and result["issues"] and result["edits"]):
+        return result, None
+    content = ch["content"]
+    for edit in result["edits"]:
+        if edit["quote"] in content:
+            content = content.replace(edit["quote"], edit["replacement"], 1)
+    if content == ch["content"]:
+        return result, None
+    with db() as c:
+        jobs.active(c, meter.rid)
+        saved = ms.save(c, ch, {"content": content}, generated=True, narrow=True)
+    return result, extract_chapter(meter, saved)
+
+
+def _stop_with_evidence(meter, ch, issues, ledger_data, result):
+    """记录最终未通过并停下；错误信息带上取证结论，便于人工判断是误报还是真冲突。"""
+    try:
+        record(meter, ch, "review", issues, ledger_data)
+    except ValueError as exc:
+        raise ValueError(
+            f"{exc}（该章已多次未通过，已停止自动重写；agent 取证结论：{result['verdict']}，{result['summary'] or '无摘要'}）"
+        ) from None
+    raise AssertionError("unreachable")
+
+
+def agent_review(meter, d):
+    """手动触发：对当前记有冲突的章节逐章取证，只写证据不改写正文。"""
+    issues = json.loads(d["issues"])
+    book = load_book(meter.bid, d["audit_cursor"])
+    targets = sorted({x.get("chapter") for x in issues if x.get("chapter")})
+    if not targets:
+        return "当前没有待取证的冲突章节"
+    lines = []
+    for idx in targets:
+        ch = book[idx - 1]
+        meter.step = f"Agent 取证 · 第 {idx}/{len(book)} 章"
+        result = agent.investigate(
+            meter, idx, [x for x in issues if x.get("chapter") == idx]
+        )
+        _record_agent(meter, ch, result)
+        lines.append(
+            f"第 {idx} 章：{result['verdict']}，问题 {len(result['issues'])} 条，"
+            f"改写提议 {len(result['edits'])} 条，账本纠偏 {len(result['ledger_corrections'])} 条，"
+            f"丢弃 {result['dropped']} 条，{result['turns']} 轮"
+        )
+    return "Agent 取证完成：\n" + "\n".join(lines)
+
+
 def record(meter, ch, stage, issues, ledger_data, *, attempt=False):
     """写入审校证据；无问题时定稿并落账本快照；有问题时抛 ValueError 停下。"""
     ledger_data = ledger_data or {}
@@ -217,6 +345,18 @@ def run_chapter(meter, d, plan, book, i, words, total):
         if not issues:
             book[i] = record(meter, ch, "review", [], ledger_data)
             return book[i]
+        if attempt == 0 and _stuck(meter.bid, ch["idx"], issues):
+            # 该章已反复未通过：先取证再决定，不再盲目整章重写。
+            result, fixed = _escalate(meter, ch, issues)
+            if fixed is not None:
+                ch = book[i] = fixed
+                continue
+            if result["verdict"] == "no_conflict" and not _deterministic(meter.bid, plan, prefix):
+                # agent 逐字取证后判定报告不成立，且确定性检查没有硬冲突：
+                # 模型审校只是线索，定稿并保留取证证据。
+                book[i] = record(meter, ch, "review", [], ledger_data)
+                return book[i]
+            _stop_with_evidence(meter, ch, issues, ledger_data, result)
         if attempt >= MAX_REPAIR:
             record(meter, ch, "review", issues, ledger_data)
             raise AssertionError("unreachable")
@@ -353,6 +493,15 @@ def write_book(meter, d):
             if not issues:
                 book[i] = record(meter, ch, "review", [], ledger_data)
                 return f"第 {i + 1} 章已由 AI 自动修订并通过审校"
+            if attempt == 0 and _stuck(meter.bid, ch["idx"], issues):
+                result, fixed = _escalate(meter, ch, issues)
+                if fixed is not None:
+                    ch = book[i] = fixed
+                    continue
+                if result["verdict"] == "no_conflict" and not _deterministic(meter.bid, plan, prefix):
+                    book[i] = record(meter, ch, "review", [], ledger_data)
+                    return f"第 {i + 1} 章经 Agent 取证判定报告不成立，已定稿"
+                _stop_with_evidence(meter, ch, issues, ledger_data, result)
             if attempt >= MAX_REPAIR:
                 record(meter, ch, "review", issues, ledger_data)
             record(meter, ch, "review", issues, ledger_data, attempt=True)

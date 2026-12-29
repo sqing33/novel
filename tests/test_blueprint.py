@@ -146,6 +146,68 @@ def test_validate_adjustment_and_invalid_facts():
         bp.validate(plan, SOURCE, 1001)
 
 
+def test_duplicate_milestone_is_retried_then_accepted_once():
+    calls = []
+
+    def ask(stage, instruction, data):
+        if stage == "blueprint":
+            return skeleton(1)
+        calls.append((instruction, data))
+        chapters = outline(data)["chapters"]
+        if len(calls) == 1:
+            for chapter in chapters:
+                chapter["plan"] = "陈屿向林知夏表白"
+        else:
+            chapters[0]["plan"] = "陈屿向林知夏表白"
+        return {"chapters": chapters}
+
+    result = bp.build("归舟", SOURCE, 600, 300, ask, {}, lambda _: None)
+    assert len(calls) == 2
+    assert "重复" in calls[1][0] and "表白" in calls[1][0]
+    plans = [c["plan"] for c in chapters(result)]
+    assert plans[0] == "陈屿向林知夏表白" and plans[1] == "场景2"
+
+
+def test_duplicate_milestone_is_accepted_after_retries_instead_of_blocking_planning():
+    calls = []
+
+    def ask(stage, instruction, data):
+        if stage == "blueprint":
+            return skeleton(1)
+        calls.append(instruction)
+        chapters = outline(data)["chapters"]
+        for chapter in chapters:
+            chapter["plan"] = "两人确认关系"
+        return {"chapters": chapters}
+
+    result = bp.build("归舟", SOURCE, 600, 300, ask, {}, lambda _: None)
+    assert len(calls) == 3 and "重复" in calls[1]
+    assert [c["plan"] for c in chapters(result)] == ["两人确认关系", "两人确认关系"]
+
+
+def test_aftermath_of_a_milestone_is_not_a_duplicate():
+    assert bp._beats({"title": "回应", "plan": "林知夏回应他的表白，两人并肩走远"}) == []
+    assert bp._beats({"title": "表白", "plan": "陈屿向林知夏表白"}) == ["表白"]
+    assert bp._beats({"title": "后来", "plan": "她想起他表白之后的事"}) == []
+
+
+def test_used_beats_are_reported_to_later_batches():
+    seen = []
+
+    def ask(stage, instruction, data):
+        if stage == "blueprint":
+            return skeleton(1, 1)
+        seen.append(data["used_beats"])
+        chapters = outline(data)["chapters"]
+        if data["start"] == 1:
+            chapters[0]["plan"] = "陈屿向林知夏表白"
+        return {"chapters": chapters}
+
+    bp.build("归舟", SOURCE, 1200, 300, ask, {}, lambda _: None)
+    assert seen[0] == {}
+    assert seen[1] == {"表白": [1]}
+
+
 def test_reject_oversize_before_request_and_invalid_quote_before_save():
     def unexpected(*args):
         pytest.fail("不应调用")

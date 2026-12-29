@@ -8,6 +8,32 @@ from fastapi import HTTPException
 from . import jobs, provider
 from .store import db, dump, now, read_settings, uid
 
+# 规划去重与 agent 取证走更强的裁决模型；未配置时沿用写作模型。
+# 账本抽取与审校留在写作模型：实测裁决模型在这两个任务上把长度上限全部用在推理上，
+# 返回空内容；抽取的正确性由逐字引文校验与 provenance 规则保证，不依赖模型强度。
+JUDGE_STAGES = ("outline", "agent")
+
+CONSENT_FIELDS = (
+    "base_url",
+    "model",
+    "input_price",
+    "output_price",
+    "judge_model",
+    "judge_input_price",
+    "judge_output_price",
+)
+
+_STEP = {
+    "blueprint": "分析原作与分卷",
+    "outline": "编排章纲",
+    "review": "核查证据",
+    "draft": "撰写正文",
+    "expand": "扩写本章",
+    "repair": "自动修订",
+    "extract": "更新记忆",
+    "agent": "取证复核",
+}
+
 
 def usage(c, bid):
     row = c.execute(
@@ -27,15 +53,14 @@ def authorized(c, body):
     cfg = read_settings(c)
     if not cfg["base_url"] or not cfg["model"]:
         raise HTTPException(422, "请先配置写作模型地址和名称")
-    if not body.consent or any(
-        cfg[k] != getattr(body, k)
-        for k in ("base_url", "model", "input_price", "output_price")
-    ):
+    if not body.consent or any(cfg[k] != getattr(body, k) for k in CONSENT_FIELDS):
         raise HTTPException(
             409, "服务地址、模型或单价已变化，请刷新后重新确认原文发送和费用"
         )
     if min(cfg["input_price"], cfg["output_price"]) <= 0:
         raise HTTPException(422, "请先填写每百万输入和输出的实际单价")
+    if cfg["judge_model"] and min(cfg["judge_input_price"], cfg["judge_output_price"]) <= 0:
+        raise HTTPException(422, "请先填写裁决模型的每百万输入和输出实际单价")
     return cfg
 
 
@@ -52,19 +77,36 @@ class Meter:
             "UPDATE runs SET progress=?,updated=? WHERE id=?", (step, now(), self.rid)
         )
 
+    def _tier(self, c, stage):
+        cfg = authorized(c, self.request)
+        if stage in JUDGE_STAGES and cfg["judge_model"]:
+            tier = {
+                **cfg,
+                "model": cfg["judge_model"],
+                "input_price": cfg["judge_input_price"],
+                "output_price": cfg["judge_output_price"],
+            }
+            if cfg["judge_model"] != cfg["model"]:
+                # reasoning_effort 是写作模型的参数，换模型后网关未必接受（要求自适应思考的模型会拒绝 none），
+                # 所以裁决模型单独配置推理强度。
+                tier["reasoning_effort"] = cfg["judge_reasoning_effort"]
+            return tier
+        return cfg
+
     def __call__(self, stage, instruction, material, *, plain=False):
         words = material.get("words") if isinstance(material, dict) else 0
         if not isinstance(words, (int, float)) or words <= 0:
             words = 2500
-        long_form = min(24000, int(3000 + 3 * words))
+        # 思考型模型的推理 token 计入输出上限，正文之外要留出余量，否则会在内容写完前被截断。
+        long_form = min(32000, int(6000 + 4 * words))
         cap = {
-            "blueprint": 12000,
-            "outline": 8192,
-            "review": 4096,
-            "draft": long_form if stage == "draft" else 0,
+            "blueprint": 16000,
+            "outline": 12000,
+            "review": 8192,
+            "draft": long_form,
             "expand": long_form,
             "repair": long_form,
-            "extract": 6144,
+            "extract": 8192,
         }.get(stage, 8192)
         msgs = [
             {
@@ -76,23 +118,17 @@ class Meter:
             },
             {"role": "user", "content": dump(material)},
         ]
+        return self._call(stage, msgs, cap, plain=plain)
+
+    def agent(self, stage, messages, tools, *, cap=4096):
+        """非流式 tool calling 单轮调用，返回 (assistant 消息, 本次费用)。"""
+        return self._call(stage, messages, cap, tools=tools)
+
+    def _call(self, stage, msgs, cap, *, plain=False, tools=None):
         call = uid()
         with db() as c:
-            self.progress(
-                c,
-                self.step
-                + " · "
-                + {
-                    "blueprint": "分析原作与分卷",
-                    "outline": "编排章纲",
-                    "review": "核查证据",
-                    "draft": "撰写正文",
-                    "expand": "扩写本章",
-                    "repair": "自动修订",
-                    "extract": "更新记忆",
-                }.get(stage, stage),
-            )
-            cfg = authorized(c, self.request)
+            self.progress(c, self.step + " · " + _STEP.get(stage, stage))
+            cfg = self._tier(c, stage)
             totals, held, _ = usage(c, self.bid)
             # UTF-8 bytes overestimate ordinary BPE token counts. Provider billing can differ.
             reserve = (
@@ -109,6 +145,8 @@ class Meter:
             )
             c.execute("UPDATE runs SET output='' WHERE id=?", (self.rid,))
 
+        spent = [0.0]
+
         def account(inp, out, estimated):
             cost = (inp * cfg["input_price"] + out * cfg["output_price"]) / 1e6
             # An aborted call without reported usage can still be billed. Keep the balance reserved.
@@ -122,10 +160,29 @@ class Meter:
                     "UPDATE runs SET input=input+?,output_tokens=output_tokens+?,cost=cost+? WHERE id=?",
                     (inp, out, cost, self.rid),
                 )
+            spent[0] = cost
+
+        completed = [False]
+        if tools is not None:
+            counts = []
+            try:
+                message = provider.chat(
+                    {**cfg, "max_tokens": cap},
+                    msgs,
+                    tools,
+                    lambda: jobs.cancelled(self.rid),
+                    lambda *x: counts.append(x),
+                )
+                completed[0] = True
+            finally:
+                if counts:
+                    account(*counts[0])
+            if jobs.cancelled(self.rid):
+                raise InterruptedError()
+            return message, spent[0]
 
         parts = []
         last = 0
-        completed = [False]
 
         def emit(delta):
             nonlocal last

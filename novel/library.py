@@ -37,6 +37,13 @@ class Settings(BaseModel):
     output_price: float | None = Field(None, ge=0, allow_inf_nan=False)
     image_price: float | None = Field(None, ge=0, allow_inf_nan=False)
     reasoning_effort: str | None = Field(None, max_length=20)
+    judge_model: str | None = Field(None, max_length=200)
+    judge_input_price: float | None = Field(None, ge=0, allow_inf_nan=False)
+    judge_output_price: float | None = Field(None, ge=0, allow_inf_nan=False)
+    judge_reasoning_effort: str | None = Field(None, max_length=20)
+    agent_max_turns: int | None = Field(None, ge=1, le=20)
+    agent_max_cost: float | None = Field(None, ge=0, allow_inf_nan=False)
+    agent_auto_apply: int | None = Field(None, ge=0, le=1)
     clear_key: bool = False
     clear_image_key: bool = False
 

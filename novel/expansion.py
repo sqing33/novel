@@ -30,7 +30,7 @@ class EditPlan(BaseModel):
 
 class Dispatch(BaseModel):
     revision: int
-    action: Literal["plan", "write", "finish", "audit", "repair"]
+    action: Literal["plan", "write", "finish", "audit", "repair", "agent"]
     count: int = Field(10, ge=1, le=100)
     limit: float = Field(gt=0, allow_inf_nan=False)
     consent: bool = False
@@ -38,6 +38,9 @@ class Dispatch(BaseModel):
     base_url: str
     input_price: float = Field(ge=0, allow_inf_nan=False)
     output_price: float = Field(ge=0, allow_inf_nan=False)
+    judge_model: str = ""
+    judge_input_price: float = Field(0, ge=0, allow_inf_nan=False)
+    judge_output_price: float = Field(0, ge=0, allow_inf_nan=False)
 
 
 def project(c, bid):
@@ -68,7 +71,21 @@ def details(c, bid):
     d["limit"] = d.pop("spending_limit")
     d["usage"], d["reserved"], d["estimated"] = usage(c, bid)
     cfg = store.read_settings(c)
-    d.update({k: cfg[k] for k in ("model", "base_url", "input_price", "output_price")})
+    d.update(
+        {
+            k: cfg[k]
+            for k in (
+                "model",
+                "base_url",
+                "input_price",
+                "output_price",
+                "judge_model",
+                "judge_input_price",
+                "judge_output_price",
+                "agent_auto_apply",
+            )
+        }
+    )
     last = c.execute(
         "SELECT id,kind,chapter_id,progress,status,error,cost,json_extract(checkpoint,'$.action') AS action,json_extract(checkpoint,'$.count') AS count,substr(output,1,500) AS output FROM runs WHERE book_id=? AND kind='expansion' ORDER BY rowid DESC LIMIT 1",
         (bid,),
@@ -291,11 +308,16 @@ def execute(bid, rid, body):
         if body.action == "plan":
             make_plan(meter, d)
         else:
-            from .serial import write_book
+            if body.action == "agent":
+                from .serial import agent_review
 
-            message = write_book(meter, d)
-            if guard_snap is not None:
-                guard.check(bid, guard_before, guard_snap, body.action)
+                message = agent_review(meter, d)
+            else:
+                from .serial import write_book
+
+                message = write_book(meter, d)
+                if guard_snap is not None:
+                    guard.check(bid, guard_before, guard_snap, body.action)
             with db() as c:
                 end(c, meter, message)
     except Exception as exc:  # noqa: BLE001 - persist a terminal state for worker failures

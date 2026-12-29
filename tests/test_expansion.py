@@ -353,6 +353,139 @@ def test_correcting_other_side_of_conflict_permits_review(studio, monkeypatch):
     assert f.calls.count(("draft", 2)) == 1 and f.calls.count(("review", 2)) == 2
 
 
+def test_judge_tier_switches_model_and_drops_foreign_reasoning_effort(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from novel import expansion_model, store
+
+    monkeypatch.setenv("NOVEL_HOME", str(tmp_path))
+    store.init()
+    cfg = {
+        "base_url": "http://gateway/v1",
+        "model": "writer",
+        "input_price": 1.0,
+        "output_price": 2.0,
+        "reasoning_effort": "none",
+        "judge_model": "judge",
+        "judge_input_price": 3.0,
+        "judge_output_price": 4.0,
+        "judge_reasoning_effort": "low",
+    }
+    with store.db() as c:
+        c.execute("INSERT OR REPLACE INTO config VALUES (1, ?)", (store.dump(cfg),))
+        body = SimpleNamespace(consent=True, **cfg)
+        meter = expansion_model.Meter("b", "r", body)
+        assert meter._tier(c, "outline")["model"] == "judge"
+        assert meter._tier(c, "outline")["output_price"] == 4.0
+        assert meter._tier(c, "outline")["reasoning_effort"] == "low"
+        assert meter._tier(c, "agent")["model"] == "judge"
+        # 抽取与审校留在写作模型：裁决模型在这两个任务上会把长度上限全部用在推理上。
+        assert meter._tier(c, "extract")["model"] == "writer"
+        assert meter._tier(c, "review")["model"] == "writer"
+        assert meter._tier(c, "draft")["reasoning_effort"] == "none"
+
+
+def test_agent_action_records_evidence_and_finishes_the_run(studio, monkeypatch):
+    """手动 Agent 复核只写证据、不改正文，并且必须正常结束这次运行。"""
+    f = studio
+    f.plan()
+    assert f.run("write")["status"] == "done"
+    f.conflict = ("review", 2)
+    assert f.run("finish")["status"] == "failed"
+    quote = f.chapters()[1]["content"][:4]
+
+    def chat(settings, messages, tools, cancelled, usage):
+        usage(10, 5, False)
+        return {
+            "role": "assistant",
+            "content": store.dump(
+                {
+                    "verdict": "no_conflict",
+                    "issues": [],
+                    "edits": [],
+                    "ledger_corrections": [],
+                    "summary": "报告与正文不冲突",
+                }
+            ),
+        }
+
+    monkeypatch.setattr(provider, "chat", chat)
+    run = f.run("agent")
+    assert run["status"] == "done"
+    assert f.chapters()[1]["content"].startswith(quote)
+    rows = [r for r in f.client.get(f.path + "/evidence").json() if r["stage"] == "agent"]
+    assert rows and rows[-1]["ledger"]["verdict"] == "no_conflict"
+
+
+def test_agent_no_conflict_finalizes_when_deterministic_checks_pass(studio, monkeypatch):
+    """agent 逐字取证判定报告不成立、确定性检查又无硬冲突时，定稿并保留证据。"""
+    f = studio
+    f.plan()
+    assert f.run("write")["status"] == "done"
+    f.conflict = ("review", 2)
+    assert f.run("finish")["status"] == "failed"
+    assert f.run("repair")["status"] == "failed"
+
+    def chat(settings, messages, tools, cancelled, usage):
+        usage(10, 5, False)
+        return {
+            "role": "assistant",
+            "content": store.dump(
+                {
+                    "verdict": "no_conflict",
+                    "issues": [],
+                    "edits": [],
+                    "ledger_corrections": [],
+                    "summary": "报告不成立",
+                }
+            ),
+        }
+
+    monkeypatch.setattr(provider, "chat", chat)
+    assert f.run("repair")["status"] == "done"
+    assert f.chapters()[1]["status"] == "final"
+
+
+def test_stuck_chapter_escalates_to_agent(studio, monkeypatch):
+    """同一章反复未通过后不再盲目重写：升级取证，按校验过的最小改写收敛。"""
+    f = studio
+    f.plan()
+    assert f.run("write")["status"] == "done"
+    f.conflict = ("review", 2)
+    assert f.run("finish")["status"] == "failed"
+    assert f.run("repair")["status"] == "failed"
+    quote = f.chapters()[1]["content"][:4]
+    calls = []
+
+    def chat(settings, messages, tools, cancelled, usage):
+        usage(10, 5, False)
+        calls.append(messages)
+        return {
+            "role": "assistant",
+            "content": store.dump(
+                {
+                    "verdict": "conflict",
+                    "issues": [
+                        {
+                            "kind": "时间线",
+                            "message": "与出发月份矛盾",
+                            "quote": quote,
+                            "other": 0,
+                            "evidence": "九月",
+                        }
+                    ],
+                    "edits": [{"quote": quote, "replacement": "修" + quote[1:], "reason": "改掉开头"}],
+                    "summary": "开头与原作时间冲突",
+                }
+            ),
+        }
+
+    monkeypatch.setattr(provider, "chat", chat)
+    assert f.run("repair")["status"] == "done"
+    assert calls and f.chapters()[1]["content"].startswith("修")
+    assert any(r["stage"] == "agent" for r in f.client.get(f.path + "/evidence").json())
+
+
 def test_segment_conflict_stops_before_later_failure(studio, monkeypatch):
     f = studio
     f.create(2, 5500)

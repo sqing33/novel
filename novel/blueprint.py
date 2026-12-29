@@ -39,8 +39,63 @@ _OUTLINE = (
     + "依据 facts、synopsis 和当前卷弧，从全书第 start 章起仅返回 count 章，逐章照抄 words 对应预算。"
     "arc_start 和 arc_end 是本弧首末章号。承接 previous 的人物状态、伏笔与信息差，不重复已写内容。"
     "弧末自然衔接 next_arc，只有第 total 章收束到 ending。每章 plan 在 150 字内写明场景、"
-    "动机、冲突、变化及章末状态。返回格式为 " + OUTLINE_JSON
+    "动机、冲突、变化及章末状态。"
+    "used_beats 列出的里程碑（表白、确认关系、初吻、求婚、结婚、毕业）全书只能发生一次："
+    "已排过的章不得再排，本批各章之间也不得重复；同一里程碑只写一次，其余章只写铺垫、阻碍或后果。"
+    "返回格式为 " + OUTLINE_JSON
 )
+
+# 全书只应发生一次的不可逆里程碑：同一桥段排进多章，后面的正文必然与前文撞车。
+_ONCE_BEATS = (
+    ("表白", re.compile(r"表白|告白|说出[^。；\n]{0,8}(?:喜欢|心意)|(?:说|问|喊|开口)[^。；\n]{0,12}(?:喜欢|爱)(?:你|她|他)")),
+    ("确认关系", re.compile(r"确认关系|正式在一起|成为[^。；\n]{0,4}(?:情侣|恋人)|两人[^。；\n]{0,4}在一起")),
+    ("初吻", re.compile(r"初吻|第一次接吻|亲吻")),
+    ("求婚", re.compile(r"求婚")),
+    ("结婚", re.compile(r"结婚|婚礼")),
+    ("毕业", re.compile(r"毕业")),
+)
+
+
+# 只把「发生」算作排了这个里程碑：回应、回忆、听说、铺垫与事后影响都不算，
+# 否则「表白」后的每一章都会被误判成重复安排。
+_REFERENCE = re.compile(
+    r"(回应|回答|回复|想起|回忆|提到|说起|提及|听见|得知|明白|知道|看到|看见|之后|以后|结果|后续|余波|影响|后果|铺垫|准备|打算|想要|差点|险些|没有|未能|拒绝)[^。；\n]{0,10}$"
+)
+
+
+def _beats(chapter):
+    text = chapter["title"] + "。" + chapter["plan"]
+    found = []
+    for name, pattern in _ONCE_BEATS:
+        for match in pattern.finditer(text):
+            if _REFERENCE.search(text[max(0, match.start() - 12) : match.start()]):
+                continue
+            found.append(name)
+            break
+    return found
+
+
+def _beat_map(chapters):
+    """已排章纲中各一次性里程碑出现在哪些章（章号从 1 起）。"""
+    used = {}
+    for i, chapter in enumerate(chapters, 1):
+        for name in _beats(chapter):
+            used.setdefault(name, []).append(i)
+    return used
+
+
+def _clashes(done, batch, offset):
+    """新一批章纲与已排章纲（或批内）重复安排同一次性里程碑时，返回可读说明。"""
+    used = _beat_map(done)
+    seen = {}
+    clashes = []
+    for i, chapter in enumerate(batch, offset + 1):
+        for name in _beats(chapter):
+            earlier = used.get(name, []) + seen.get(name, [])
+            if earlier:
+                clashes.append(f"{name}（第{'、'.join(map(str, earlier))}章与第{i}章）")
+            seen.setdefault(name, []).append(i)
+    return clashes
 
 
 def _text(value, label):
@@ -215,17 +270,32 @@ def build(
                     {"title": c["title"][:300], "plan": c["plan"][-500:]}
                     for c in done[-2:]
                 ],
+                "recent_titles": [c["title"][:40] for c in done[-12:]],
+                "used_beats": _beat_map(done),
                 "next_arc": arcs[i + 1][1] if i + 1 < len(arcs) else None,
                 "start": offset + 1,
                 "count": len(words),
                 "words": words,
             }
-            batch = _items(ask("outline", _OUTLINE, material), "chapters")
-            if len(batch) != len(words):
-                raise ValueError(
-                    f"第 {offset + 1} 至 {stop} 章的章纲数量不符，应为 {len(words)} 章"
+            note = ""
+            for _ in range(3):
+                batch = _items(ask("outline", _OUTLINE + note, material), "chapters")
+                if len(batch) != len(words):
+                    raise ValueError(
+                        f"第 {offset + 1} 至 {stop} 章的章纲数量不符，应为 {len(words)} 章"
+                    )
+                chapters = [_chapter(c) for c in batch]
+                clashes = _clashes(done, chapters, offset)
+                if not clashes:
+                    break
+                note = (
+                    "上一轮章纲把全书只能发生一次的里程碑重复排了多章："
+                    + "；".join(clashes)
+                    + "。请重写这些章的章纲：该里程碑只保留一处，其余章改写为铺垫、阻碍或后果，"
+                    "不要再出现这个里程碑本身。"
                 )
-            chapters = [_chapter(c) for c in batch]
+            # 三轮仍重复：卡死整本规划比重复一次里程碑更糟，接受这一批；
+            # 后续章纲仍会在 used_beats 里看到重复记录，正文层由审校与取证兜底。
             for chapter, budget in zip(chapters, words, strict=True):
                 chapter["words"] = budget
             done.extend(chapters)
